@@ -939,7 +939,7 @@ export class BloggerProfileManager {
     text += `网页端背景主图：${data.media.coverWebLocalPath || '默认背景'}\n`;
     text += `手机端背景主图：${data.media.coverPhoneLocalPath || '默认背景'}\n`;
     if (data.media.allPhoneCoverUrls && data.media.allPhoneCoverUrls.length > 1) {
-      text += `背景图图集 (共 ${data.media.allPhoneCoverUrls.length} 张已全部下载落盘)：\n`;
+      text += `背景图图集 (共 ${data.media.allPhoneCoverUrls.length} 张已全部下载并保存到本地)：\n`;
       data.media.allPhoneCoverUrls.forEach((u, i) => {
         const phoneLocal = data.media.allPhoneCoverLocalPaths?.[i] || '';
         const webLocal = data.media.allWebCoverLocalPaths?.[i] || '';

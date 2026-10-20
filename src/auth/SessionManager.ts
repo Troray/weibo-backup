@@ -126,7 +126,7 @@ export class SessionManager {
         fs.copyFileSync(tmpPath, stateFilePath);
         fs.unlinkSync(tmpPath);
       }
-      logger.debug(`[Auth] 会话状态已安全落盘至 ${stateFilePath}`);
+      logger.debug(`[Auth] 会话状态已安全保存至本地文件 ${stateFilePath}`);
     } catch (err: any) {
       logger.error(`[Auth] 保存会话状态文件失败: ${err.message}`);
     }
@@ -404,6 +404,15 @@ export class SessionManager {
     this.ensureLoaded();
     this.jar.setCookies(cookies);
     this.metadata.lastCookieUpdateAt = Date.now();
+    this.save();
+  }
+
+  public updateMetadata(partial: Partial<SessionMetadata>): void {
+    this.ensureLoaded();
+    this.metadata = {
+      ...this.metadata,
+      ...partial
+    };
     this.save();
   }
 

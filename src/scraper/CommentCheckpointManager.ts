@@ -100,7 +100,7 @@ export class CommentCheckpointManager {
   }
 
   /**
-   * 清除检查点（任务顺利完成归档落盘后自动清除）
+   * 清除检查点（任务顺利完成归档保存到本地后自动清除）
    */
   public static clearCheckpoint(postId: string): void {
     const targetPath = this.getCheckpointPath(postId);
