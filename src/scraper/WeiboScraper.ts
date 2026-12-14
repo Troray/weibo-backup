@@ -264,12 +264,33 @@ export class WeiboScraper {
       ...(options.headers || {})
     };
 
-    const response = await axios({
-      url,
-      ...options,
-      proxy: getAxiosProxyConfig(),
-      headers
-    });
+    let response: any;
+    try {
+      response = await axios({
+        url,
+        ...options,
+        proxy: getAxiosProxyConfig(),
+        headers
+      });
+    } catch (err: any) {
+      const status = err.response?.status;
+      const errFinalUrl = err.response?.request?.res?.responseUrl || '';
+      const isAuthFailure =
+        status === 401 ||
+        errFinalUrl.includes('passport.weibo.com') ||
+        errFinalUrl.includes('login.php');
+
+      if (isAuthFailure) {
+        if (!options._isSsoRetry && await sessionManager.renewViaSso()) {
+          logger.info('[Auth] 爬取过程中检测到 401/登录重定向，已通过 SSO 无感续期并重试当前请求。');
+          return this.makeRequest(url, { ...options, _isSsoRetry: true });
+        }
+        const errMsg = `检测到登录会话过期或鉴权失败 (${status || 'Redirect'})。停止爬虫任务。`;
+        logger.error(errMsg);
+        throw new SessionExpiredError(errMsg);
+      }
+      throw err;
+    }
 
     // Passive session renewal: update Set-Cookie via SessionManager
     sessionManager.processResponse(response, url);
@@ -284,6 +305,10 @@ export class WeiboScraper {
     const isApiUnlogin = data && (data.ok === -100 || (typeof data.url === 'string' && data.url.includes('login.php')));
 
     if (isLoginRedirect || is6102 || isApiUnlogin) {
+      if (!options._isSsoRetry && await sessionManager.renewViaSso()) {
+        logger.info('[Auth] 爬取过程中检测到会话过期，已通过 SSO 无感续期并重试当前请求。');
+        return this.makeRequest(url, { ...options, _isSsoRetry: true });
+      }
       const errMsg = '检测到登录会话过期或被重定向到登录页面。停止爬虫任务。';
       logger.error(errMsg);
       throw new SessionExpiredError(errMsg);
@@ -977,7 +1002,7 @@ export class WeiboScraper {
   /**
    * 综合处理单条博文及评论的持久化。
    * 根据 COMMENT_CHUNKING_THRESHOLD 阈值自适应策略：
-   * - 若评论量达到阈值：采用“正文优先安全落盘 + 评论分批流式落盘与断点暂存”；
+   * - 若评论量达到阈值：采用“正文优先安全保存到本地 + 评论分批保存与断点暂存”；
    * - 若评论量未达阈值：采用原生轻量一次性模式。
    */
   private async processPostWithComments(
@@ -1012,7 +1037,7 @@ export class WeiboScraper {
         logger.error(`抓取微博 ${parsedPost.id} 评论过程中遇到错误: ${err.message}`);
       }
 
-      // 3. 最终全量同步更新（Markdown 原地替换，日 JSON 替换更新），即便中途报错也抢救性落盘已抓取数据
+      // 3. 最终全量同步更新（Markdown 原地替换，日 JSON 替换更新），即便中途报错也紧急保存已抓取的数据到本地
       try {
         await this.pipeline.finishPostComments(parsedPost, comments, screenName, uid);
       } catch (finishErr: any) {
@@ -1030,7 +1055,7 @@ export class WeiboScraper {
       await this.pipeline.process(parsedPost, comments, screenName, uid);
     }
 
-    // 若顺利完成（非用户或系统异常中断），清理已安全落盘的临时断点文件
+    // 若顺利完成（非用户或系统异常中断），清理已安全保存到文件的临时断点
     if (!this.isAborted) {
       CommentCheckpointManager.clearCheckpoint(parsedPost.id);
     }
@@ -1040,7 +1065,7 @@ export class WeiboScraper {
 
   /**
    * Scrapes comments for a post, including sub-comments.
-   * 支持断点检查点恢复 (Checkpoint Resume)、分批刷盘暂存以及流式落盘回调 (onBatch)。
+   * 支持断点检查点恢复 (Checkpoint Resume)、分批写入暂存以及分批保存回调 (onBatch)。
    */
   private async scrapeComments(
     postId: string,
@@ -1070,7 +1095,7 @@ export class WeiboScraper {
       logger.info(`正在获取微博 ID: ${postId} 的评论列表: 已获取 ${parsedComments.length} 条...`);
     }
 
-    // 维护流式批量暂存与落盘状态
+    // 维护批量暂存与保存状态
     let lastFlushedCount = parsedComments.length;
     let pendingBatch: ParsedComment[] = [];
 
@@ -1080,7 +1105,7 @@ export class WeiboScraper {
           try {
             await onBatch([...pendingBatch]);
           } catch (e: any) {
-            logger.error(`流式落盘批次写入出错: ${e.message}`);
+            logger.error(`分批保存写入出错: ${e.message}`);
           }
         }
         pendingBatch = [];
@@ -1184,7 +1209,7 @@ export class WeiboScraper {
           }
         }
 
-        // 检查是否达到分批暂存/流式刷盘阈值（累积 100 条）
+        // 检查是否达到分批暂存与保存阈值（累积 100 条）
         if (pendingBatch.length >= 100 || parsedComments.length - lastFlushedCount >= 100) {
           await flushBatch();
         }
@@ -1203,7 +1228,7 @@ export class WeiboScraper {
       }
     }
 
-    // 循环结束后刷写剩余未落盘批次
+    // 循环结束后保存剩余批次
     await flushBatch();
 
     if (this.isAborted) {

@@ -19,6 +19,7 @@ export class SessionManager {
   };
   private isLoaded = false;
   private keepAliveTimer: NodeJS.Timeout | null = null;
+  private ssoRenewPromise: Promise<boolean> | null = null;
 
   public static getInstance(): SessionManager {
     if (!SessionManager.instance) {
@@ -126,7 +127,7 @@ export class SessionManager {
         fs.copyFileSync(tmpPath, stateFilePath);
         fs.unlinkSync(tmpPath);
       }
-      logger.debug(`[Auth] 会话状态已安全落盘至 ${stateFilePath}`);
+      logger.debug(`[Auth] 会话状态已安全保存至本地文件 ${stateFilePath}`);
     } catch (err: any) {
       logger.error(`[Auth] 保存会话状态文件失败: ${err.message}`);
     }
@@ -157,30 +158,194 @@ export class SessionManager {
   }
 
   /**
-   * Check if current session has non-expired SUB cookie in jar.
+   * Check if current session has non-expired SUB cookie for weibo.com in jar.
    */
   public isAuthenticated(): boolean {
     this.ensureLoaded();
     const cookies = this.jar.getCookies();
-    const subCookie = cookies.find(c => c.name === 'SUB');
-    if (!subCookie) {
-      return false;
+    return cookies.some(c => c.name === 'SUB' && c.domain.includes('weibo.com'));
+  }
+
+  /**
+   * Check if current session has non-expired long-lived SSO credential (ALC)
+   * capable of silently renewing SUB via login.sina.com.cn.
+   */
+  public hasSsoTokens(): boolean {
+    this.ensureLoaded();
+    const ssoCookieHeader = this.jar.getCookieHeader('https://login.sina.com.cn/sso/login.php');
+    return /(?:^|;\s*)ALC=[^;]+/.test(ssoCookieHeader);
+  }
+
+  /**
+   * Copy SUB and SUBP cookies from .sina.com.cn to .weibo.com when .weibo.com lacks them
+   * or when .weibo.com did not receive its own Set-Cookie during SSO renewal.
+   */
+  private syncSubCookiesToWeibo(updatedWeiboCookieNames?: Set<string>): void {
+    const cookies = this.jar.getCookies();
+    for (const name of ['SUB', 'SUBP'] as const) {
+      const sinaCookie = cookies.find(c => c.name === name && c.domain.includes('sina.com.cn'));
+      if (!sinaCookie) continue;
+
+      const weiboCookie = cookies.find(c => c.name === name && c.domain.includes('weibo.com'));
+      const wasUpdatedByWeibo = updatedWeiboCookieNames?.has(name) ?? false;
+
+      if (!weiboCookie || (!wasUpdatedByWeibo && weiboCookie.value !== sinaCookie.value)) {
+        this.jar.upsertCookie({
+          ...sinaCookie,
+          domain: '.weibo.com',
+          path: '/',
+          hostOnly: false
+        });
+      }
     }
-    // If expires is present, ensure not expired
-    if (subCookie.expires !== null && subCookie.expires !== undefined) {
-      return subCookie.expires > Math.floor(Date.now() / 1000);
+  }
+
+  /**
+   * Silently renew short-lived SUB/SUBP cookies using long-lived SSO cookies (ALC/ALF).
+   * Uses a shared in-flight promise so concurrent callers do not race on one-time ALC rotation.
+   */
+  public async renewViaSso(): Promise<boolean> {
+    this.ensureLoaded();
+
+    if (this.ssoRenewPromise) {
+      return this.ssoRenewPromise;
     }
-    return true;
+
+    this.ssoRenewPromise = (async () => {
+      if (!this.hasSsoTokens()) {
+        logger.debug('[Auth] 无可用的长效 SSO 凭证 (ALC/ALF)，跳过无感续期。');
+        return false;
+      }
+
+      const ssoUrl = `https://login.sina.com.cn/sso/login.php?entry=miniblog&gateway=1&useticket=1&service=miniblog&returntype=META&url=${encodeURIComponent('https://weibo.com/')}`;
+      logger.info('[Auth] 正在尝试使用长效 SSO 凭证 (ALC/ALF) 无感续期 SUB 会话...');
+
+      try {
+        let targetUrl = ssoUrl;
+        let referer = 'https://weibo.com/';
+        const maxHops = 10;
+        const updatedWeiboCookieNames = new Set<string>();
+        let completed = false;
+
+        for (let hop = 0; hop < maxHops; hop++) {
+          const parsedUrl = new URL(targetUrl);
+          const res = await axios({
+            url: targetUrl,
+            method: 'GET',
+            proxy: getAxiosProxyConfig(),
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              'Referer': referer,
+              'Cookie': this.getCookieHeader(targetUrl)
+            },
+            timeout: 10000,
+            maxRedirects: 0,
+            validateStatus: (status) => status >= 200 && status < 400
+          });
+
+          // Track if this hop set non-empty SUB/SUBP for weibo.com so we don't overwrite crossdomain's own cookies
+          const setCookieHeaders = res.headers?.['set-cookie'];
+          if (setCookieHeaders) {
+            const list = Array.isArray(setCookieHeaders) ? setCookieHeaders : [setCookieHeaders];
+            for (const sc of list) {
+              if (typeof sc === 'string' && (parsedUrl.hostname.includes('weibo.com') || /domain=\.?weibo\.com/i.test(sc))) {
+                const nameMatch = sc.match(/^\s*(SUBP?)=([^;]+)/);
+                if (nameMatch && nameMatch[2].trim() && nameMatch[2].trim().toLowerCase() !== 'deleted') {
+                  updatedWeiboCookieNames.add(nameMatch[1]);
+                }
+              }
+            }
+          }
+
+          // Immediately persist Set-Cookie at every hop (rotated ALC/ALF, crossdomain SUB/SUBP/SRT/SRF/WBPSESS)
+          this.processResponse(res, targetUrl);
+
+          if (res.status >= 300 && res.status < 400 && res.headers.location) {
+            referer = targetUrl;
+            targetUrl = new URL(res.headers.location, parsedUrl.origin).toString();
+            continue;
+          }
+
+          const bodyStr = typeof res.data === 'string' ? res.data : JSON.stringify(res.data || '');
+          if (
+            bodyStr.includes('retcode=6102') ||
+            targetUrl.includes('passport.weibo.com/sso/signin') ||
+            targetUrl.includes('passport.weibo.cn/signin') ||
+            targetUrl.includes('login.php?url=') ||
+            /weibo\.com\/login\.php/i.test(targetUrl)
+          ) {
+            logger.warn('[Auth] SSO 无感续期未通过（返回 6102 或被跳转至登录页），长效凭证可能已失效。');
+            return false;
+          }
+
+          const jsRedirectMatch =
+            bodyStr.match(/location\.replace\((['"])(.*?)\1\)/) ||
+            bodyStr.match(/location\.href\s*=\s*(['"])(.*?)\1/) ||
+            bodyStr.match(/<meta[^>]+http-equiv\s*=\s*['"]?refresh['"]?[^>]+content\s*=\s*['"][^'"]*?url\s*=\s*['"]?([^'">\s]+)/i);
+          if (jsRedirectMatch) {
+            const rawNext = jsRedirectMatch[2] || jsRedirectMatch[1];
+            if (rawNext) {
+              const nextUrl = new URL(rawNext.replace(/&amp;/g, '&'), parsedUrl.origin).toString();
+              if (
+                nextUrl.includes('passport.weibo.com/sso/signin') ||
+                nextUrl.includes('passport.weibo.cn/signin') ||
+                nextUrl.includes('retcode=6102') ||
+                /weibo\.com\/login\.php/i.test(nextUrl)
+              ) {
+                logger.warn('[Auth] SSO 无感续期被重定向至登录页，长效凭证可能已失效。');
+                return false;
+              }
+              referer = targetUrl;
+              targetUrl = nextUrl;
+              continue;
+            }
+          }
+
+          completed = true;
+          break;
+        }
+
+        if (!completed) {
+          logger.warn('[Auth] SSO 无感续期重定向次数达到上限 (10 次)，流程可能未完整结束。');
+        }
+
+        // Fallback parity sync in case any domain only received SUB on .sina.com.cn
+        this.syncSubCookiesToWeibo(updatedWeiboCookieNames);
+        this.metadata.lastRefreshAt = Date.now();
+        this.metadata.lastValidatedAt = 0;
+        this.save();
+
+        logger.info('[Auth] SSO 跨域无感续期流程完成，正在验证新会话有效性...');
+        return await this.validate(true, false, false);
+      } catch (err: any) {
+        logger.warn(`[Auth] SSO 无感续期请求异常: ${err.message}`);
+        return false;
+      } finally {
+        this.ssoRenewPromise = null;
+      }
+    })();
+
+    return this.ssoRenewPromise;
   }
 
   /**
    * Remote validation of current session.
    * @param force whether to bypass throttle cache
+   * @param allowSsoRenew whether to attempt silent SSO renewal if SUB is expired
+   * @param trustLocalOnNetworkError whether to trust local non-expired SUB if remote checks fail due to network errors
    */
-  public async validate(force: boolean = false): Promise<boolean> {
+  public async validate(
+    force: boolean = false,
+    allowSsoRenew: boolean = true,
+    trustLocalOnNetworkError: boolean = true
+  ): Promise<boolean> {
     this.ensureLoaded();
 
     if (!this.isAuthenticated()) {
+      if (allowSsoRenew && this.hasSsoTokens()) {
+        logger.info('[Auth] 本地 SUB Cookie 缺失或已过期，检测到长效 SSO 凭证，尝试无感续期...');
+        return await this.renewViaSso();
+      }
       logger.warn('[Auth] 本地无有效的 SUB Cookie 凭据，判定为未登录状态。');
       return false;
     }
@@ -220,12 +385,18 @@ export class SessionManager {
 
       if (finalUrl.includes('passport.weibo.com') || finalUrl.includes('login.php')) {
         logger.warn('[Auth] 在线校验未通过：请求被重定向至登录认证页面。');
+        if (allowSsoRenew && this.hasSsoTokens()) {
+          return await this.renewViaSso();
+        }
         return false;
       }
 
       if (data) {
         if (data.ok === -100 || (typeof data.url === 'string' && data.url.includes('login.php'))) {
           logger.warn(`[Auth] 在线校验未通过：服务端明确返回未登录状态 (ok: ${data.ok})。`);
+          if (allowSsoRenew && this.hasSsoTokens()) {
+            return await this.renewViaSso();
+          }
           return false;
         }
 
@@ -248,6 +419,9 @@ export class SessionManager {
 
       if (status === 401 || finalUrl.includes('passport.weibo.com') || finalUrl.includes('login.php')) {
         logger.warn(`[Auth] 在线校验失败：服务器返回状态码 ${status || 'Redirect'}，会话明确已失效。`);
+        if (allowSsoRenew && this.hasSsoTokens()) {
+          return await this.renewViaSso();
+        }
         return false;
       }
 
@@ -276,6 +450,9 @@ export class SessionManager {
 
         if (fbFinalUrl.includes('passport.weibo.com') || fbFinalUrl.includes('login.php') || fbBody.includes('retcode=6102') || fbBody.includes('location.replace')) {
           logger.warn('[Auth] 备用校验未通过：页面被拦截或重定向至登录页。会话已失效。');
+          if (allowSsoRenew && this.hasSsoTokens()) {
+            return await this.renewViaSso();
+          }
           return false;
         }
 
@@ -288,11 +465,18 @@ export class SessionManager {
         const fbFinalUrl = fbErr.response?.request?.res?.responseUrl || '';
         if (fbStatus === 401 || fbFinalUrl.includes('passport.weibo.com') || fbFinalUrl.includes('login.php')) {
           logger.warn(`[Auth] 备用校验失败：返回 ${fbStatus || 'Redirect'}，确认会话已失效。`);
+          if (allowSsoRenew && this.hasSsoTokens()) {
+            return await this.renewViaSso();
+          }
           return false;
         }
       }
 
-      // If both checks failed with network/timeout errors, but local SUB is present, do not destroy session
+      // If both checks failed with network/timeout errors, only trust local SUB if allowed
+      if (!trustLocalOnNetworkError) {
+        logger.warn(`[Auth] 网络异常或受阻 (${status || err.message})，无法确认续期后会话有效性。`);
+        return false;
+      }
       logger.warn(`[Auth] 网络异常或受阻 (${status || err.message})。鉴于本地 SUB Cookie 尚未过期，暂时信任本地凭证以允许重试...`);
       return true;
     }
@@ -305,7 +489,7 @@ export class SessionManager {
   public async refresh(): Promise<boolean> {
     this.ensureLoaded();
 
-    if (!this.isAuthenticated()) {
+    if (!this.isAuthenticated() && !this.hasSsoTokens()) {
       logger.warn('[Auth] 会话刷新跳过：无有效本地凭证。');
       return false;
     }
@@ -404,6 +588,15 @@ export class SessionManager {
     this.ensureLoaded();
     this.jar.setCookies(cookies);
     this.metadata.lastCookieUpdateAt = Date.now();
+    this.save();
+  }
+
+  public updateMetadata(partial: Partial<SessionMetadata>): void {
+    this.ensureLoaded();
+    this.metadata = {
+      ...this.metadata,
+      ...partial
+    };
     this.save();
   }
 

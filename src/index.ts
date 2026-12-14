@@ -47,14 +47,14 @@ async function start() {
 
     if (activeScraper && !activeScraper.isAborting()) {
       isShuttingDown = true;
-      logger.warn(`⚠️ 收到 ${signal} (Ctrl+C) 信号。正在安全收尾当前抓取任务并将已获取内容落盘，请稍候...（如需强制立即退出请再次按 Ctrl+C）`);
+      logger.warn(`⚠️ 收到 ${signal} (Ctrl+C) 信号。正在安全收尾当前抓取任务并将已获取内容保存到本地，请稍候...（如需强制立即退出请再次按 Ctrl+C）`);
       activeScraper.requestAbort();
 
       // 周期检测 activeScraper 是否已完成收尾
       const checkInterval = setInterval(async () => {
         if (!activeScraper) {
           clearInterval(checkInterval);
-          logger.info('已成功完成安全收尾落盘，正在结束进程。');
+          logger.info('已成功完成当前内容保存，正在结束进程。');
           try {
             cleanupActiveHookProcess();
             sessionManager.stopKeepAlive();
@@ -99,11 +99,14 @@ async function start() {
 
 用法:
   node dist/index.js                  默认运行模式 (启动增量同步，或启动 Telegram 交互机器人)
+  node dist/index.js -s, --sync-cookie [UID/浏览器] 从本机浏览器 (Firefox/Chrome/Edge/360/115等) 提取并同步会话
   node dist/index.js -c <日期/微博ID>   定向爬取指定日期或单条微博 (配合 -u 指定博主)
   node dist/index.js -d <日期/微博ID>   定向删除指定日期或单条微博的备份 (配合 -u 指定博主)
   node dist/index.js -p [UID]         定向获取/更新博主详细资料 (配合 -u 或直接指定 UID)
 
 选项:
+  -s, --sync-cookie  一键从本机浏览器导入长期登录会话凭据至 state.json (支持直接指定 UID 或浏览器)
+  -b, --browser      限定目标浏览器 (如: firefox, chrome, edge, 360, 115, brave 等)
   -c, --crawl-post   定向爬取。值可以是 YYYY-MM-DD 格式日期，或微博链接/MID/BID
   -d, --delete-post  定向物理删除备份。值可以是 YYYY-MM-DD 格式日期，或微博链接/MID/BID
   -p, --profile      定向获取/更新博主详细资料 (配合 -u 或直接指定 UID)
@@ -111,6 +114,30 @@ async function start() {
   -h, --help         显示此帮助信息
 `);
     process.exit(0);
+  }
+
+  const syncCookieIdx = args.findIndex(arg => arg === '-s' || arg === '--sync-cookie');
+  if (syncCookieIdx > -1) {
+    const browserIdx = args.findIndex(arg => arg === '-b' || arg === '--browser');
+    const targetBrowser = browserIdx > -1 && args[browserIdx + 1] ? args[browserIdx + 1] : undefined;
+    const targetParam = args[syncCookieIdx + 1] && !args[syncCookieIdx + 1].startsWith('-')
+      ? args[syncCookieIdx + 1]
+      : undefined;
+
+    let targetUid: string | undefined = undefined;
+    let browserFilter: string | undefined = targetBrowser;
+
+    if (targetParam) {
+      if (/^\d+$/.test(targetParam)) {
+        targetUid = targetParam;
+      } else if (!browserFilter) {
+        browserFilter = targetParam;
+      }
+    }
+
+    const { BrowserCookieImporter } = require('./auth/BrowserCookieImporter');
+    const result = await BrowserCookieImporter.importSession({ uid: targetUid, browser: browserFilter });
+    process.exit(result ? 0 : 1);
   }
 
   const crawlIdx = args.findIndex(arg => arg === '-c' || arg === '--crawl-post');

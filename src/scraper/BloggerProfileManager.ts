@@ -462,44 +462,46 @@ export class BloggerProfileManager {
     const infoUrl = `https://weibo.com/ajax/profile/info?uid=${uid}`;
     const detailUrl = `https://weibo.com/ajax/profile/detail?uid=${uid}`;
 
-    let infoData: any = null;
-    let detailData: any = null;
+    const fetchWithSso = async (targetUrl: string, label: string, isRetry = false): Promise<any> => {
+      try {
+        const res = await axios({
+          url: targetUrl,
+          method: 'GET',
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Referer': `https://weibo.com/u/${uid}`,
+            'Cookie': sessionManager.getCookieHeader(targetUrl)
+          },
+          proxy: getAxiosProxyConfig(),
+          timeout: 15000
+        });
+        sessionManager.processResponse(res, targetUrl);
 
-    try {
-      logger.info(`正在请求博主 (${uid}) 的基础资料 (ajax/profile/info)...`);
-      const resInfo = await axios({
-        url: infoUrl,
-        method: 'GET',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Referer': `https://weibo.com/u/${uid}`,
-          'Cookie': sessionManager.getCookieHeader(infoUrl)
-        },
-        proxy: getAxiosProxyConfig(),
-        timeout: 15000
-      });
-      infoData = resInfo.data;
-    } catch (err: any) {
-      logger.warn(`获取博主 (${uid}) 的 profile/info 失败: ${err.message}`);
-    }
+        const finalUrl = res.request?.res?.responseUrl || targetUrl;
+        const data = res.data;
+        const isUnlogin =
+          finalUrl.includes('passport.weibo.com') ||
+          finalUrl.includes('login.php') ||
+          (data && (data.ok === -100 || (typeof data.url === 'string' && data.url.includes('login.php'))));
 
-    try {
-      logger.info(`正在请求博主 (${uid}) 的详细档案 (ajax/profile/detail)...`);
-      const resDetail = await axios({
-        url: detailUrl,
-        method: 'GET',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Referer': `https://weibo.com/u/${uid}`,
-          'Cookie': sessionManager.getCookieHeader(detailUrl)
-        },
-        proxy: getAxiosProxyConfig(),
-        timeout: 15000
-      });
-      detailData = resDetail.data;
-    } catch (err: any) {
-      logger.warn(`获取博主 (${uid}) 的 profile/detail 失败: ${err.message}`);
-    }
+        if (isUnlogin && !isRetry && await sessionManager.renewViaSso()) {
+          return fetchWithSso(targetUrl, label, true);
+        }
+        return data;
+      } catch (err: any) {
+        if (err.response?.status === 401 && !isRetry && await sessionManager.renewViaSso()) {
+          return fetchWithSso(targetUrl, label, true);
+        }
+        logger.warn(`获取博主 (${uid}) 的 ${label} 失败: ${err.message}`);
+        return null;
+      }
+    };
+
+    logger.info(`正在请求博主 (${uid}) 的基础资料 (ajax/profile/info)...`);
+    const infoData = await fetchWithSso(infoUrl, 'profile/info');
+
+    logger.info(`正在请求博主 (${uid}) 的详细档案 (ajax/profile/detail)...`);
+    const detailData = await fetchWithSso(detailUrl, 'profile/detail');
 
     if (!infoData && !detailData) {
       return null;
@@ -939,7 +941,7 @@ export class BloggerProfileManager {
     text += `网页端背景主图：${data.media.coverWebLocalPath || '默认背景'}\n`;
     text += `手机端背景主图：${data.media.coverPhoneLocalPath || '默认背景'}\n`;
     if (data.media.allPhoneCoverUrls && data.media.allPhoneCoverUrls.length > 1) {
-      text += `背景图图集 (共 ${data.media.allPhoneCoverUrls.length} 张已全部下载落盘)：\n`;
+      text += `背景图图集 (共 ${data.media.allPhoneCoverUrls.length} 张已全部下载并保存到本地)：\n`;
       data.media.allPhoneCoverUrls.forEach((u, i) => {
         const phoneLocal = data.media.allPhoneCoverLocalPaths?.[i] || '';
         const webLocal = data.media.allWebCoverLocalPaths?.[i] || '';

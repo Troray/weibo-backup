@@ -88,7 +88,7 @@ export class StoragePipeline {
 
   /**
    * 先行安全归档博文正文及多媒体（正文优先模式）。
-   * 在耗时较长的海量评论抓取之前，先把正文、超清视频、图片等落盘，确保突发中断不丢正文与多媒体。
+   * 在耗时较长的海量评论抓取之前，先把正文、超清视频、图片等保存到本地，确保突发中断不丢正文与多媒体。
    */
   async processPost(
     post: ParsedPost,
@@ -176,7 +176,7 @@ export class StoragePipeline {
   }
 
   /**
-   * 流式分批追加已抓取的评论到数据库和 CSV（增量高效刷盘）
+   * 分批追加已抓取的评论到数据库和 CSV（增量高效保存）
    */
   async appendCommentsBatch(
     post: ParsedPost,

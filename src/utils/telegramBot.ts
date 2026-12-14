@@ -157,7 +157,7 @@ export class TelegramBot {
         await this.handleDeletePost(parts);
       } else if (command === '/user' || command === '/userid') {
         await this.handleUserCommand(parts);
-      } else if (command === '/profile') {
+      } else if (command === '/profile' || command === '/p') {
         await this.handleProfileCommand(parts);
       } else if (command === '/env') {
         await this.handleEnvCommand(parts, text);
@@ -186,6 +186,7 @@ export class TelegramBot {
 定向操作（绕过日期和游标限制）：
 • \`/c\` <链接/BID/MID> 或 <日期> [UID] - 定向爬取单条微博或指定日期的数据。
 • \`/d\` <链接/BID/MID> 或 <日期> [UID] - 定向物理删除单条微博或指定日期的备份数据（包括媒体文件、数据库记录、Markdown、CSV）。
+• \`/p\` [UID] (或 \`/profile\` [UID]) - 定向获取/归档博主个人主页档案、超清头像与背景大图。
   （注意：如果 ${currentFileName} 中只配置启用了一个博主，[UID] 参数可以省略）。
 
 博主列表（${currentFileName}）管理：
@@ -196,7 +197,7 @@ export class TelegramBot {
 • \`/user enable\` <UID> - 重新启用指定博主。
 • \`/user date\` <UID> <YYYY-MM-DD> - 为指定博主设置自定义的同步起点日期游标。
 • \`/user enddate\` <UID> <YYYY-MM-DD|clear> - 设置或清除指定博主的自定义结束时间。
-• \`/user profile\` <UID> (或 \`/profile\` <UID>) - 查看或重新获取归档指定博主的详细资料。
+• \`/user profile\` [UID] - 查看或重新获取归档指定博主的详细资料。
 
 环境变量（.env）配置管理：
 • /env list - 显示所有环境变量配置值。
@@ -440,9 +441,21 @@ export class TelegramBot {
   }
 
   private static async handleProfileCommand(parts: string[]): Promise<void> {
-    const uid = parts[1];
+    let uid = parts[1];
+    if (!uid) {
+      const activeUids = getActiveUids();
+      if (activeUids.length === 1) {
+        uid = activeUids[0];
+      }
+    }
+
     if (!uid || !/^\d+$/.test(uid)) {
-      await Notifier.sendText("⚠️ 格式错误。正确格式：/profile <UID> 或 /user profile <UID>");
+      const activeUids = getActiveUids();
+      if (activeUids.length > 1) {
+        await Notifier.sendText(`⚠️ 配置了多个博主 (${activeUids.join(', ')})，请指定 UID：\`/p <UID>\` 或 \`/profile <UID>\``, 'Markdown');
+      } else {
+        await Notifier.sendText("⚠️ 格式错误。正确格式：/p <UID> 或 /profile <UID>");
+      }
       return;
     }
 
