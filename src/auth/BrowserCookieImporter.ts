@@ -173,30 +173,43 @@ export class BrowserCookieImporter {
 
     let selected: BrowserSessionCandidate | null = null;
 
-    // 1. Filter by UID if provided
+    // 1. Filter by profile / UID if provided
+    let filteredCandidates = candidates;
+    if (options.profile) {
+      const profileLower = options.profile.toLowerCase();
+      const matchedByProfile = candidates.filter(
+        c => c.profileName.toLowerCase().includes(profileLower) || c.contextLabel.toLowerCase().includes(profileLower)
+      );
+      if (matchedByProfile.length > 0) {
+        filteredCandidates = matchedByProfile;
+      } else {
+        logger.warn(`[BrowserSync] 未找到与配置名称 "${options.profile}" 匹配的浏览器会话，将列出全部可用会话。`);
+      }
+    }
+
     if (options.uid) {
-      selected = candidates.find(c => c.uid === options.uid) || null;
+      selected = filteredCandidates.find(c => c.uid === options.uid) || null;
       if (!selected) {
         logger.warn(`[BrowserSync] 未找到与 UID ${options.uid} 匹配的浏览器会话，将进入选择列表。`);
       }
     }
 
     // 2. Filter by single candidate
-    if (!selected && candidates.length === 1) {
-      selected = candidates[0];
+    if (!selected && filteredCandidates.length === 1) {
+      selected = filteredCandidates[0];
       logger.info(`[BrowserSync] 检测到唯一可用账号: ${selected.screenName || selected.uid} [${selected.browser}]，已自动选定。`);
     }
 
     // 3. Fallback for non-interactive
     if (!selected && options.nonInteractive) {
       // Prioritize default container/profile
-      selected = candidates.find(c => c.contextId === 'default' || c.contextId === '' || c.profileName.toLowerCase() === 'default') || candidates[0];
+      selected = filteredCandidates.find(c => c.contextId === 'default' || c.contextId === '' || c.profileName.toLowerCase() === 'default') || filteredCandidates[0];
       logger.info(`[BrowserSync] 非交互模式：默认选用首选账号 ${selected.screenName || selected.uid} [${selected.browser}]。`);
     }
 
     // 4. Interactive selection
     if (!selected) {
-      selected = await this.promptUserSelection(candidates);
+      selected = await this.promptUserSelection(filteredCandidates);
     }
 
     if (!selected) {
@@ -502,10 +515,14 @@ export class BrowserCookieImporter {
 
       const nowSec = Math.floor(Date.now() / 1000);
       const weiboCookies: WeiboCookie[] = [];
+      let hasV20Encrypted = false;
 
       for (const r of rows) {
         let val = typeof r.value === 'string' && r.value.length > 0 ? r.value : '';
         if (!val && r.encrypted_value) {
+          if (Buffer.isBuffer(r.encrypted_value) && r.encrypted_value.subarray(0, 3).toString('utf8') === 'v20') {
+            hasV20Encrypted = true;
+          }
           val = this.decryptChromiumValue(r.encrypted_value, masterKey);
         }
 
@@ -544,6 +561,9 @@ export class BrowserCookieImporter {
 
       const subCookie = weiboCookies.find(c => c.name === 'SUB');
       if (!subCookie) {
+        if (hasV20Encrypted) {
+          logger.warn(`[BrowserSync] ${browserName} (${profileName}) 使用了新版 Chromium App-Bound Encryption (v20) 加密 Cookie，当前无法直接离线解密；建议使用 Firefox 或旧版内核浏览器导入。`);
+        }
         return null; // Not logged in
       }
 
@@ -586,6 +606,7 @@ export class BrowserCookieImporter {
     }
 
     if (process.platform !== 'win32') {
+      logger.debug(`[BrowserSync] 当前平台 (${process.platform}) 暂不支持直接解密 Chromium Local State，仅支持 Firefox 导入。`);
       return null;
     }
 
@@ -685,12 +706,14 @@ export class BrowserCookieImporter {
     if (subWeibo && !subSina) {
       list.push({
         ...subWeibo,
-        domain: '.sina.com.cn'
+        domain: '.sina.com.cn',
+        hostOnly: false
       });
     } else if (subSina && !subWeibo) {
       list.push({
         ...subSina,
-        domain: '.weibo.com'
+        domain: '.weibo.com',
+        hostOnly: false
       });
     }
 
@@ -700,12 +723,14 @@ export class BrowserCookieImporter {
     if (subpWeibo && !subpSina) {
       list.push({
         ...subpWeibo,
-        domain: '.sina.com.cn'
+        domain: '.sina.com.cn',
+        hostOnly: false
       });
     } else if (subpSina && !subpWeibo) {
       list.push({
         ...subpSina,
-        domain: '.weibo.com'
+        domain: '.weibo.com',
+        hostOnly: false
       });
     }
 

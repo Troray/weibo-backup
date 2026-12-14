@@ -15,15 +15,14 @@ export class AuthManager {
 
     sessionManager.load();
 
-    const hasLocalAuth = sessionManager.isAuthenticated();
+    const hasLocalAuth = sessionManager.isAuthenticated() || sessionManager.hasSsoTokens();
 
     if (hasLocalAuth) {
       logger.info(`[Auth] 发现本地持久化凭证，开始验证服务端有效性...`);
       const isValid = await sessionManager.validate();
 
       if (isValid) {
-        logger.info('[Auth] 会话验证有效，正在进行主动心跳续期...');
-        await sessionManager.refresh();
+        sessionManager.updateMetadata({ lastRefreshAt: Date.now() });
         logger.info('[Auth] 登录态就绪，继续执行后续任务。');
         return;
       }

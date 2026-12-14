@@ -272,6 +272,23 @@ export class CookieJar {
     this.cookies = [...cookies];
   }
 
+  /**
+   * Insert or update a structured cookie in the jar (matched by name, domain, path).
+   */
+  upsertCookie(cookie: WeiboCookie): void {
+    const existingIdx = this.cookies.findIndex(
+      c =>
+        c.name === cookie.name &&
+        c.domain.toLowerCase() === cookie.domain.toLowerCase() &&
+        c.path === cookie.path
+    );
+    if (existingIdx > -1) {
+      this.cookies[existingIdx] = { ...cookie };
+    } else {
+      this.cookies.push({ ...cookie });
+    }
+  }
+
   clear(): void {
     this.cookies = [];
   }

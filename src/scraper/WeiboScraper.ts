@@ -264,12 +264,33 @@ export class WeiboScraper {
       ...(options.headers || {})
     };
 
-    const response = await axios({
-      url,
-      ...options,
-      proxy: getAxiosProxyConfig(),
-      headers
-    });
+    let response: any;
+    try {
+      response = await axios({
+        url,
+        ...options,
+        proxy: getAxiosProxyConfig(),
+        headers
+      });
+    } catch (err: any) {
+      const status = err.response?.status;
+      const errFinalUrl = err.response?.request?.res?.responseUrl || '';
+      const isAuthFailure =
+        status === 401 ||
+        errFinalUrl.includes('passport.weibo.com') ||
+        errFinalUrl.includes('login.php');
+
+      if (isAuthFailure) {
+        if (!options._isSsoRetry && await sessionManager.renewViaSso()) {
+          logger.info('[Auth] 爬取过程中检测到 401/登录重定向，已通过 SSO 无感续期并重试当前请求。');
+          return this.makeRequest(url, { ...options, _isSsoRetry: true });
+        }
+        const errMsg = `检测到登录会话过期或鉴权失败 (${status || 'Redirect'})。停止爬虫任务。`;
+        logger.error(errMsg);
+        throw new SessionExpiredError(errMsg);
+      }
+      throw err;
+    }
 
     // Passive session renewal: update Set-Cookie via SessionManager
     sessionManager.processResponse(response, url);
@@ -284,6 +305,10 @@ export class WeiboScraper {
     const isApiUnlogin = data && (data.ok === -100 || (typeof data.url === 'string' && data.url.includes('login.php')));
 
     if (isLoginRedirect || is6102 || isApiUnlogin) {
+      if (!options._isSsoRetry && await sessionManager.renewViaSso()) {
+        logger.info('[Auth] 爬取过程中检测到会话过期，已通过 SSO 无感续期并重试当前请求。');
+        return this.makeRequest(url, { ...options, _isSsoRetry: true });
+      }
       const errMsg = '检测到登录会话过期或被重定向到登录页面。停止爬虫任务。';
       logger.error(errMsg);
       throw new SessionExpiredError(errMsg);
