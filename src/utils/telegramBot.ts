@@ -24,6 +24,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { cleanupActiveHookProcess } from './postScriptRunner';
 import { escapeHtml } from './htmlHelper';
+import {
+  TelegramMenuHandler,
+  TelegramBotBridge,
+  InlineKeyboardMarkup,
+} from './telegramMenuHandler';
 
 export class TelegramBot {
   private static running = false;
@@ -48,8 +53,9 @@ export class TelegramBot {
     if (config.SCHEDULE_CRAWL_TIME) {
       welcomeMsg += `• 定时同步: 北京时间 ${config.SCHEDULE_CRAWL_TIME}\n`;
     }
-    welcomeMsg += `• 指令交互: 发送 /help 查看指令手册，发送 /status 查看当前配置与状态。`;
+    welcomeMsg += `• 指令交互: 发送 /menu 打开交互面板，发送 /help 查看指令手册，发送 /status 查看当前配置与状态。`;
     await Notifier.sendText(welcomeMsg);
+    await this.registerBotCommands();
 
     this.startScheduler();
 
@@ -105,6 +111,18 @@ export class TelegramBot {
    * Process incoming updates
    */
   private static async handleUpdate(update: any): Promise<void> {
+    if (update.callback_query) {
+      const cq = update.callback_query;
+      const cqChatId = cq.message?.chat?.id?.toString() || cq.from?.id?.toString();
+      if (!cqChatId || cqChatId !== config.TELEGRAM_CHAT_ID) {
+        logger.warn(`Unauthorized callback_query from Chat ID: ${cqChatId || 'unknown'}`);
+        await this.answerCallback(cq.id, '❌ 未经授权的访问', true);
+        return;
+      }
+      await TelegramMenuHandler.handleCallbackQuery(this.getBridge(), cq);
+      return;
+    }
+
     const message = update.message;
     if (!message || !message.text) return;
 
@@ -131,11 +149,29 @@ export class TelegramBot {
       return;
     }
 
+    if (!text.startsWith('/') && TelegramMenuHandler.hasPendingInput()) {
+      const handled = await TelegramMenuHandler.handlePendingTextInput(this.getBridge(), text);
+      if (handled) return;
+    }
+
     const parts = text.split(/\s+/);
     const command = parts[0].toLowerCase().split('@')[0];
 
+    if (command.startsWith('/')) {
+      if (command === '/cancel') {
+        const hadPending = await TelegramMenuHandler.clearPendingInput(this.getBridge());
+        await Notifier.sendText(hadPending ? '✅ 已取消当前输入操作。' : 'ℹ️ 当前没有进行中的输入操作。');
+        return;
+      }
+      await TelegramMenuHandler.clearPendingInput(this.getBridge());
+    }
+
     try {
-      if (command === '/help') {
+      if (command === '/menu' || command === '/start') {
+        await TelegramMenuHandler.showMainMenu(this.getBridge());
+      } else if (command === '/config') {
+        await TelegramMenuHandler.showEnvOverview(this.getBridge());
+      } else if (command === '/help') {
         await this.showHelp();
       } else if (command === '/status') {
         await this.showStatus();
@@ -177,11 +213,14 @@ export class TelegramBot {
 你可以通过发送以下指令与微博爬虫交互：
 
 核心指令：
+• /menu - 打开交互式控制面板（推荐，支持按钮设置环境变量与博主）。
+• /config - 查看当前全部生效配置总览（含默认值，带快捷修改入口）。
 • /help - 显示此帮助菜单。
 • /status - 查看当前的爬虫配置和运行状态。
 • /login - 启动浏览器进行登录状态检查，若失效则接收登录二维码。
 • /logout - 清除登录会话（删除 state.json）。
 • /run 或 /crawl - 在后台启动主程序的增量爬取。
+• /cancel - 取消当前正在进行的交互式输入。
 
 定向操作（绕过日期和游标限制）：
 • \`/c\` <链接/BID/MID> 或 <日期> [UID] - 定向爬取单条微博或指定日期的数据。
@@ -190,7 +229,8 @@ export class TelegramBot {
   （注意：如果 ${currentFileName} 中只配置启用了一个博主，[UID] 参数可以省略）。
 
 博主列表（${currentFileName}）管理：
-• /user list - 列出所有目标博主和增量游标。
+• /user - 打开交互式博主管理菜单。
+• \`/user list\` - 以纯文本列出所有目标博主和增量游标。
 • \`/user add\` <UID> <名称> - 在列表中新增博主 UID 及昵称。
 • \`/user del\` <UID> - 从列表中删除指定博主。
 • \`/user disable\` <UID> - 暂时禁用（注释掉）指定博主。
@@ -200,7 +240,9 @@ export class TelegramBot {
 • \`/user profile\` [UID] - 查看或重新获取归档指定博主的详细资料。
 
 环境变量（.env）配置管理：
-• /env list - 显示所有环境变量配置值。
+• /env - 打开交互式环境变量配置菜单。
+• \`/env view\` (或 /config) - 分组总览当前全部生效配置。
+• \`/env list\` - 以纯文本显示 .env 文件原始配置值。
 • \`/env get\` <键名> - 获取特定变量的值.
 • \`/env set\` <键名> <变量值> - 修改配置并立即生效。`;
 
@@ -284,8 +326,11 @@ export class TelegramBot {
     this.isCrawling = true;
 
     let startMsg = `🚀 【已启动微博增量同步任务】\n\n`;
-    startMsg += `👥 目标博主: ${crawlInfo.usersDesc}\n`;
-    startMsg += `⚙️ 运行策略:\n`;
+    startMsg += `👥 目标博主: 共 ${crawlInfo.activeCount} 位\n`;
+    if (crawlInfo.userLines.length > 0) {
+      startMsg += `${crawlInfo.userLines.join('\n')}\n`;
+    }
+    startMsg += `\n⚙️ 运行策略:\n`;
     startMsg += `  • 抓取模式: ${crawlInfo.modeDesc}\n`;
     startMsg += `  • 博文过滤: ${config.ONLY_ORIGINAL ? '仅原创博文' : '全量 (原创 + 转发)'}\n`;
     startMsg += `  • 评论抓取: ${config.SCRAPE_COMMENTS ? `已开启 (最大上限: ${config.MAX_COMMENTS_PER_POST} 条/篇)` : '已关闭'}\n`;
@@ -315,8 +360,12 @@ export class TelegramBot {
 
   private static async handleUserCommand(parts: string[]): Promise<void> {
     const sub = parts[1]?.toLowerCase();
+    if (!sub) {
+      await TelegramMenuHandler.showUsersMenu(this.getBridge(), 0);
+      return;
+    }
     if (!isUserListFile()) {
-      if (!sub || sub === 'list') {
+      if (sub === 'list') {
         const uids = getActiveUids();
         await Notifier.sendText(`📋 当前 USER_ID_LIST 为直接指定 UID 模式（非文件模式）：\n已启用 ${uids.length} 位博主: ${uids.join(', ')}\n\n💡 提示：如需通过机器人动态管理博主与时间游标，请在 .env 中将 USER_ID_LIST 配置为文本文件（如 userid.txt）。`);
       } else {
@@ -326,7 +375,7 @@ export class TelegramBot {
     }
 
     const currentFileName = path.basename(getUserFilePath());
-    if (!sub || sub === 'list') {
+    if (sub === 'list') {
       const users = readUsers();
       if (users.length === 0) {
         await Notifier.sendText(`ℹ️ 博主列表文件（${currentFileName}）中未发现任何记录。`);
@@ -487,7 +536,15 @@ export class TelegramBot {
 
   private static async handleEnvCommand(parts: string[], rawText?: string): Promise<void> {
     const sub = parts[1]?.toLowerCase();
-    if (!sub || sub === 'list') {
+    if (!sub) {
+      await TelegramMenuHandler.showEnvGroupsMenu(this.getBridge());
+      return;
+    }
+    if (sub === 'view' || sub === 'overview') {
+      await TelegramMenuHandler.showEnvOverview(this.getBridge());
+      return;
+    }
+    if (sub === 'list') {
       const env = readEnv();
       let msg = "⚙️ 环境变量当前配置：\n";
       for (const [key, val] of Object.entries(env)) {
@@ -540,6 +597,9 @@ export class TelegramBot {
         }
 
         writeEnv(key, value);
+        if (key === 'SCHEDULE_CRAWL_TIME' || key === 'WEIBO_SCHEDULE_CRAWL_TIME') {
+          this.startScheduler();
+        }
         const isSensitive = /token|chat_id|secret|password|uri/i.test(key);
         const displayVal = isSensitive ? "******" : value;
         if (displayVal === '') {
@@ -739,8 +799,16 @@ export class TelegramBot {
    * Starts a daily check for scheduled auto crawls based on config.SCHEDULE_CRAWL_TIME
    */
   private static startScheduler(): void {
+    if (this.schedulerTimer) {
+      clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+
     const scheduleTime = config.SCHEDULE_CRAWL_TIME;
-    if (!scheduleTime) return;
+    if (!scheduleTime) {
+      logger.info('[Scheduler] 未配置 SCHEDULE_CRAWL_TIME，自动爬取定时器未启用。');
+      return;
+    }
 
     // Support comma-separated multiple times, e.g. "00:30,12:00,18:30"
     const times = scheduleTime.split(',').map(t => t.trim()).filter(Boolean);
@@ -846,5 +914,133 @@ export class TelegramBot {
    */
   private static getBloggerDisplayName(uid: string): string {
     return getBloggerDisplayName(uid);
+  }
+
+  // --- Interactive Menu & Telegram Bot API Helpers ---
+
+  private static getBridge(): TelegramBotBridge {
+    return {
+      isCrawling: () => this.isCrawling,
+      isLoggingIn: () => this.isLoggingIn,
+      sendMenuMessage: (text, keyboard, parseMode) => this.sendMenuMessage(text, keyboard, parseMode),
+      editMenuMessage: (messageId, text, keyboard, parseMode) => this.editMenuMessage(messageId, text, keyboard, parseMode),
+      deleteMessage: messageId => this.deleteMessage(messageId),
+      answerCallback: (callbackQueryId, text, showAlert) => this.answerCallback(callbackQueryId, text, showAlert),
+      sendText: (text, parseMode) => Notifier.sendText(text, parseMode),
+      reloadScheduler: () => this.startScheduler(),
+      triggerStatus: () => this.showStatus(),
+      triggerRun: () => this.handleCrawlRun(),
+      triggerLogin: () => this.handleLogin(),
+      triggerHelp: () => this.showHelp(),
+      triggerProfile: uid => this.handleProfileCommand(['/profile', uid]),
+    };
+  }
+
+  private static async callTelegramApi(
+    method: string,
+    payload: Record<string, any>,
+    timeoutMs = 15000
+  ): Promise<{ ok: boolean; result?: any; errorText?: string }> {
+    const token = config.TELEGRAM_BOT_TOKEN;
+    if (!token) return { ok: false, errorText: 'Missing TELEGRAM_BOT_TOKEN' };
+    const apiBase = config.TELEGRAM_API_BASE || 'https://api.telegram.org';
+    try {
+      const res = await fetch(`${apiBase}/bot${token}/${method}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        return { ok: false, errorText: `(${res.status}) ${await res.text()}` };
+      }
+      const data = (await res.json()) as any;
+      return { ok: Boolean(data?.ok), result: data?.result };
+    } catch (err: any) {
+      return { ok: false, errorText: err?.message || String(err) };
+    }
+  }
+
+  private static async registerBotCommands(): Promise<void> {
+    const commands = [
+      { command: 'menu', description: '打开交互式控制面板' },
+      { command: 'config', description: '查看当前生效配置总览' },
+      { command: 'status', description: '查看当前运行状态与配置' },
+      { command: 'run', description: '立即执行增量同步' },
+      { command: 'user', description: '博主列表管理菜单' },
+      { command: 'env', description: '环境变量配置菜单' },
+      { command: 'login', description: '检查或扫码登录微博' },
+      { command: 'cancel', description: '取消当前输入操作' },
+      { command: 'help', description: '查看指令手册' },
+    ];
+    const res = await this.callTelegramApi('setMyCommands', { commands }, 10000);
+    if (!res.ok) {
+      logger.warn(`Telegram setMyCommands failed: ${res.errorText}`);
+    }
+  }
+
+  private static async sendMenuMessage(
+    text: string,
+    keyboard: InlineKeyboardMarkup,
+    parseMode: 'HTML' | 'Markdown' = 'HTML'
+  ): Promise<number | null> {
+    const chatId = config.TELEGRAM_CHAT_ID;
+    if (!chatId) return null;
+    const res = await this.callTelegramApi('sendMessage', {
+      chat_id: chatId,
+      text,
+      parse_mode: parseMode,
+      reply_markup: { inline_keyboard: keyboard },
+    });
+    if (!res.ok) {
+      logger.error(`Telegram sendMenuMessage failed: ${res.errorText}`);
+      return null;
+    }
+    return res.result?.message_id ?? null;
+  }
+
+  private static async editMenuMessage(
+    messageId: number,
+    text: string,
+    keyboard: InlineKeyboardMarkup,
+    parseMode: 'HTML' | 'Markdown' = 'HTML'
+  ): Promise<boolean> {
+    const chatId = config.TELEGRAM_CHAT_ID;
+    if (!chatId) return false;
+    const res = await this.callTelegramApi('editMessageText', {
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      parse_mode: parseMode,
+      reply_markup: { inline_keyboard: keyboard },
+    });
+    if (!res.ok) {
+      if (res.errorText?.includes('message is not modified')) {
+        return true;
+      }
+      logger.warn(`Telegram editMenuMessage failed: ${res.errorText}`);
+      // Fallback: if the original menu message was deleted or expired, send a fresh menu message
+      const newMsgId = await this.sendMenuMessage(text, keyboard, parseMode);
+      return newMsgId !== null;
+    }
+    return true;
+  }
+
+  private static async deleteMessage(messageId: number): Promise<void> {
+    const chatId = config.TELEGRAM_CHAT_ID;
+    if (!chatId) return;
+    await this.callTelegramApi('deleteMessage', { chat_id: chatId, message_id: messageId }, 10000);
+  }
+
+  private static async answerCallback(callbackQueryId: string, text?: string, showAlert = false): Promise<void> {
+    const payload: Record<string, any> = { callback_query_id: callbackQueryId };
+    if (text) {
+      payload.text = text;
+      payload.show_alert = showAlert;
+    }
+    const res = await this.callTelegramApi('answerCallbackQuery', payload, 10000);
+    if (!res.ok) {
+      logger.warn(`Failed to answer Telegram callback query: ${res.errorText}`);
+    }
   }
 }

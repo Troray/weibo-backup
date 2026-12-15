@@ -167,7 +167,6 @@ function updateConfigInMemory(key: string, value: string): void {
     case 'END_DATE': conf.END_DATE = value || null; break;
     case 'DATE_ORDER': conf.DATE_ORDER = value; break;
     case 'LOGIN_MODE': conf.LOGIN_MODE = value; break;
-    case 'HEADLESS': conf.HEADLESS = parseBool(value); break;
     case 'STATE_FILE': conf.STATE_FILE = value; break;
     case 'WEIBO_SESSION_REFRESH_ENABLED':
     case 'SESSION_REFRESH_ENABLED':
@@ -234,11 +233,17 @@ function updateConfigInMemory(key: string, value: string): void {
     case 'DOWNLOAD_COMMENT_MEDIA': conf.DOWNLOAD_COMMENT_MEDIA = parseBool(value); break;
     case 'CONCURRENT_DOWNLOADS': conf.CONCURRENT_DOWNLOADS = parseNum(value); break;
     
-    case 'OUTPUT_DIR': conf.OUTPUT_DIR = value; break;
+    case 'OUTPUT_DIR':
+      if (!value) {
+        conf.OUTPUT_DIR = path.join(process.cwd(), 'output');
+      } else {
+        conf.OUTPUT_DIR = path.isAbsolute(value) ? value : path.resolve(process.cwd(), value);
+      }
+      break;
     case 'SAVE_TYPES': conf.SAVE_TYPES = parseArray(value); break;
     
     case 'DB_TYPE': conf.DB_TYPE = value && value.trim() ? (value.trim().toLowerCase() as any) : null; break;
-    case 'DB_URI': conf.DB_URI = value; break;
+    case 'DB_URI': conf.DB_URI = value || path.join(process.cwd(), 'weibo.sqlite'); break;
     case 'DB_SSL': conf.DB_SSL = value === '' ? undefined : parseBool(value); break;
     case 'DB_SSL_CA': conf.DB_SSL_CA = value || undefined; break;
     case 'DB_SSL_REJECT_UNAUTHORIZED': conf.DB_SSL_REJECT_UNAUTHORIZED = parseBool(value); break;

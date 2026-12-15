@@ -453,6 +453,7 @@ export function setUserEndDate(uid: string, dateStr: string): boolean {
 export interface CrawlModeSummary {
   modeDesc: string;
   usersDesc: string;
+  userLines: string[];
   bloggerStats: string;
   activeCount: number;
   totalCount: number;
@@ -488,14 +489,16 @@ export function getCrawlModeSummary(): CrawlModeSummary {
     return {
       modeDesc: config.START_DATE ? `日期区间 (${config.START_DATE} ~ ${globalEnd})` : '主页增量 Feed',
       usersDesc: '未配置有效博主',
+      userLines: [],
       bloggerStats: isFile ? `0 位 / 共 ${totalCount} 位` : '0 位',
       activeCount: 0,
       totalCount
     };
   }
 
-  // 1. Build usersDesc
+  // 1. Build usersDesc and userLines
   let usersDesc = '';
+  let userLines: string[] = [];
   if (activeCount === 1) {
     const u = activeUsers[0];
     const nameStr = u.name ? `${u.name} (${u.uid})` : u.uid;
@@ -509,9 +512,11 @@ export function getCrawlModeSummary(): CrawlModeSummary {
     } else if (endStr) {
       rangeTag = ` [至 ${endStr}]`;
     }
-    usersDesc = `共 1 位 (${nameStr}${rangeTag})`;
+    const line = `${nameStr}${rangeTag}`;
+    userLines = [line];
+    usersDesc = `共 1 位 (${line})`;
   } else {
-    const items = activeUsers.map(u => {
+    userLines = activeUsers.map(u => {
       const name = u.name || u.uid;
       const startStr = u.cursorDate || (config.START_DATE ? `全局 ${config.START_DATE}` : '');
       const endStr = u.endDate;
@@ -525,7 +530,7 @@ export function getCrawlModeSummary(): CrawlModeSummary {
       }
       return `${name}${rangeTag}`;
     });
-    usersDesc = `共 ${activeCount} 位 (${items.join(', ')})`;
+    usersDesc = `共 ${activeCount} 位 (${userLines.join(', ')})`;
   }
 
   // 2. Build modeDesc
@@ -581,6 +586,7 @@ export function getCrawlModeSummary(): CrawlModeSummary {
   return {
     modeDesc,
     usersDesc,
+    userLines,
     bloggerStats,
     activeCount,
     totalCount
