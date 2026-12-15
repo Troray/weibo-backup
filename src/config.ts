@@ -18,7 +18,6 @@ export interface ScraperConfig {
   
   // 登录与通知模式配置
   LOGIN_MODE: LoginMode; // 登录模式：TERMINAL_QR（终端二维码）、BOT_NOTIFY（机器人通知二维码）、LOCAL_SYNC（本地同步）
-  HEADLESS: boolean; // [已弃用] 模拟登录已切换为纯 API 浏览器级模拟登录，此选项不再生效
   STATE_FILE: string; // state.json 存储路径
   WEIBO_SESSION_REFRESH_ENABLED: boolean; // 是否启用定期 Session 自动续期心跳
   WEIBO_SESSION_REFRESH_INTERVAL: number; // 守护模式下自动续期检查间隔（毫秒，默认 12 小时）
@@ -116,7 +115,6 @@ export const config: ScraperConfig = {
   DATE_ORDER: (getEnvStr('DATE_ORDER', 'asc') as DateOrder),
   
   LOGIN_MODE: (getEnvStr('LOGIN_MODE', 'TERMINAL_QR') as LoginMode),
-  HEADLESS: getEnvBool('HEADLESS', true),
   STATE_FILE: getEnvStr('STATE_FILE') || path.join(process.cwd(), 'state.json'),
   WEIBO_SESSION_REFRESH_ENABLED: getEnvBool('WEIBO_SESSION_REFRESH_ENABLED', true),
   WEIBO_SESSION_REFRESH_INTERVAL: (() => {
