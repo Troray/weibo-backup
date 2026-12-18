@@ -8,9 +8,9 @@ import { logger } from '../utils/logger';
  */
 function getRelativePath(p: string): string {
   if (!p) return '';
-  const normalized = p.replace(/\\/g, '/');
-  const idx = normalized.indexOf('/');
-  return idx !== -1 ? normalized.substring(idx + 1) : normalized;
+  const normalized = p.replace(/\\/g, '/').replace(/^\.\//, '');
+  const match = normalized.match(/^\d{4}-\d{2}\/(.+)$/);
+  return match ? match[1] : normalized;
 }
 
 /**
@@ -30,7 +30,8 @@ export async function appendPostToMarkdown(
   }
 
   // Extract date in YYYY-MM-DD format from post.time (ISO string)
-  const datePart = post.time.substring(0, 10); // "YYYY-MM-DD"
+  const rawDate = (post.time || '').substring(0, 10);
+  const datePart = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : 'unknown-date';
   const mdPath = path.join(dir, `${datePart}.md`);
   const fileExists = fs.existsSync(mdPath);
 
@@ -40,14 +41,18 @@ export async function appendPostToMarkdown(
       existingContent = fs.readFileSync(mdPath, 'utf8');
     } catch (err) {
       logger.error(`读取 Markdown 文件 ${mdPath} 失败:`, err);
+      throw err;
     }
   }
 
   const marker = `<!-- post-id: ${post.id} -->`;
 
   // Build markdown text for the post
+  const timeMatch = (post.time || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/);
+  const displayTime = timeMatch ? timeMatch[2] : (post.time || post.id);
   let postBlock = `${marker}\n`;
-  postBlock += `## 📝 微博 [${post.id}](https://weibo.com/${userId}/${post.id})\n\n`;
+  postBlock += `## ${displayTime}\n\n`;
+  postBlock += `📝 微博 [${post.id}](https://weibo.com/${userId}/${post.id})\n\n`;
   postBlock += `📅 **发布时间**: ${post.time} | 📱 **发布设备**: ${post.device || '未知'} | 📍 **发布位置**: ${post.ip_location || '未知'}\n`;
   postBlock += `🔁 **转发**: ${post.reposts_count} | 💬 **评论**: ${post.comments_count} | 👍 **点赞**: ${post.attitudes_count}\n\n`;
 
@@ -67,6 +72,43 @@ export async function appendPostToMarkdown(
   if (post.is_retweet) {
     postBlock += `> 🔁 **转发自**: @${post.retweeted_user || '未知'}\n`;
     postBlock += `> **原博内容**: ${post.retweeted_content || '未知'}\n\n`;
+  }
+
+  // Poll / Vote block
+  if (post.poll) {
+    const poll = post.poll;
+    const pollTitle = poll.title ? `：${poll.title}` : '';
+    postBlock += `### 📊 投票${pollTitle}\n\n`;
+
+    const modeLabel = poll.is_multi_select
+      ? `多选 (${poll.minimum}-${poll.maximum} 项)`
+      : '单选';
+    const unit = poll.unit_name || '票';
+    const metaParts = [
+      `**类型**: ${modeLabel}`,
+      `**总参与**: ${poll.total_votes} ${unit}`
+    ];
+    if (poll.expire_date) {
+      metaParts.push(`**截止时间**: ${poll.expire_date}`);
+    }
+    postBlock += `- ${metaParts.join(' | ')}\n`;
+    if (poll.url) {
+      postBlock += `- **投票链接**: ${poll.url}\n`;
+    }
+    postBlock += `\n`;
+
+    if (poll.options && poll.options.length > 0) {
+      postBlock += `| 选项 | 票数 | 占比 |\n`;
+      postBlock += `| --- | ---: | ---: |\n`;
+      for (const opt of poll.options) {
+        const safeContent = (opt.content || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
+        const optionLabel = [safeContent, opt.pic ? `[配图](${opt.pic})` : ''].filter(Boolean).join(' ') || '(无文字)';
+        const ratio = Number.isFinite(opt.part_ratio) ? opt.part_ratio : 0;
+        const pct = `${(ratio * 100).toFixed(1).replace(/\.0$/, '')}%`;
+        postBlock += `| ${optionLabel} | ${opt.part_num} ${unit} | ${pct} |\n`;
+      }
+      postBlock += `\n`;
+    }
   }
 
   if (post.local_images && post.local_images.length > 0) {
@@ -108,7 +150,9 @@ export async function appendPostToMarkdown(
       }
     }
 
+    const renderedMainIds = new Set<string>();
     for (const main of mainComments) {
+      renderedMainIds.add(main.id);
       let mainImgHtml = '';
       if (main.local_image) {
         mainImgHtml = `\n  <img src="${getRelativePath(main.local_image)}" width="25%" />\n`;
@@ -126,24 +170,39 @@ export async function appendPostToMarkdown(
         postBlock += `  - 👤 **${reply.user_name}** : ${reply.content.replace(/\n/g, ' ')} (IP: ${reply.ip_location || '未知'} | 赞 ${reply.like_count})${replyTime}${replyImgHtml}\n`;
       }
     }
+
+    for (const [parentId, orphanReplies] of subCommentsByParent.entries()) {
+      if (renderedMainIds.has(parentId)) continue;
+      for (const reply of orphanReplies) {
+        let replyImgHtml = '';
+        if (reply.local_image) {
+          replyImgHtml = `\n  <img src="${getRelativePath(reply.local_image)}" width="25%" />\n`;
+        }
+        const replyTime = reply.time ? `*(${formatCommentTime(reply.time)})*` : '';
+        postBlock += `- 👤 **${reply.user_name}** (回复 ${parentId}) : ${reply.content.replace(/\n/g, ' ')} (IP: ${reply.ip_location || '未知'} | 赞 ${reply.like_count})${replyTime}${replyImgHtml}\n`;
+      }
+    }
   }
 
   postBlock += `\n---\n\n`;
 
   // If the post already exists in this markdown file (e.g. supplementary crawl or re-crawl), update it in place!
   if (fileExists && existingContent.includes(marker)) {
-    try {
-      const startIndex = existingContent.indexOf(marker);
-      const nextMarker = existingContent.indexOf('<!-- post-id:', startIndex + marker.length);
-      const endIndex = nextMarker !== -1 ? nextMarker : existingContent.length;
+    const startIndex = existingContent.indexOf(marker);
+    const nextMarker = existingContent.indexOf('<!-- post-id:', startIndex + marker.length);
+    const endIndex = nextMarker !== -1 ? nextMarker : existingContent.length;
 
-      const updatedContent = existingContent.substring(0, startIndex) + postBlock + existingContent.substring(endIndex);
-      fs.writeFileSync(mdPath, updatedContent, 'utf8');
-      logger.info(`微博 ${post.id}（含 ${comments.length} 条评论）已成功更新覆盖到 Markdown 日报文件: ${mdPath}`);
+    const updatedContent = existingContent.substring(0, startIndex) + postBlock + existingContent.substring(endIndex);
+    const tempPath = `${mdPath}.tmp.${process.pid}.${Date.now()}`;
+    try {
+      fs.writeFileSync(tempPath, updatedContent, 'utf8');
+      fs.renameSync(tempPath, mdPath);
+      logger.debug(`微博 ${post.id}（含 ${comments.length} 条评论）已成功更新覆盖到 Markdown 日报文件: ${mdPath}`);
       return;
     } catch (err) {
+      try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
       logger.error(`更新覆盖微博 ${post.id} 到 Markdown 文件失败:`, err);
-      return;
+      throw err;
     }
   }
 
@@ -157,9 +216,10 @@ export async function appendPostToMarkdown(
 
   try {
     fs.appendFileSync(mdPath, mdContent, 'utf8');
-    logger.info(`微博 ${post.id}（含 ${comments.length} 条评论）已成功追加到 Markdown 日报文件: ${mdPath}`);
+    logger.debug(`微博 ${post.id}（含 ${comments.length} 条评论）已成功追加到 Markdown 日报文件: ${mdPath}`);
   } catch (err) {
     logger.error(`写入微博 ${post.id} 到 Markdown 文件失败:`, err);
+    throw err;
   }
 }
 

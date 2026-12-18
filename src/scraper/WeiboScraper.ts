@@ -3,7 +3,7 @@ import * as path from 'path';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { config } from '../config';
-import { logger } from '../utils/logger';
+import { logger, formatPostLabel } from '../utils/logger';
 import { AuthManager } from '../auth/AuthManager';
 import { parsePost, parseComment, ParsedPost, ParsedComment, cleanHtmlText } from './parser';
 import { StoragePipeline } from '../storage/StoragePipeline';
@@ -252,6 +252,10 @@ export class WeiboScraper {
     return '';
   }
 
+  private isSessionError(err: any): boolean {
+    return err instanceof SessionExpiredError || Boolean(err?.message?.includes('检测到登录会话过期'));
+  }
+
   /**
    * Helper request builder that attaches Cookies and User-Agent,
    * delegating session persistence and validation to SessionManager.
@@ -275,10 +279,14 @@ export class WeiboScraper {
     } catch (err: any) {
       const status = err.response?.status;
       const errFinalUrl = err.response?.request?.res?.responseUrl || '';
+      const errData = err.response?.data;
+      const errBodyStr = typeof errData === 'string' ? errData : '';
       const isAuthFailure =
         status === 401 ||
         errFinalUrl.includes('passport.weibo.com') ||
-        errFinalUrl.includes('login.php');
+        errFinalUrl.includes('login.php') ||
+        errBodyStr.includes('retcode=6102') ||
+        (errData && (errData.ok === -100 || (typeof errData.url === 'string' && errData.url.includes('login.php'))));
 
       if (isAuthFailure) {
         if (!options._isSsoRetry && await sessionManager.renewViaSso()) {
@@ -321,6 +329,7 @@ export class WeiboScraper {
    * Main entry point to launch the crawl job
    */
   async run(triggerSource: 'CLI' | 'TG_BOT' | 'SCHEDULE' = 'CLI'): Promise<string> {
+    this.isAborted = false;
     // 1. Ensure authenticated session
     await AuthManager.ensureLogin("✅ 扫码登录成功！正在开始执行爬虫任务，请稍候...");
 
@@ -422,13 +431,15 @@ export class WeiboScraper {
       }
 
       // Process request queue with maxConcurrency 1
-      while (this.requestQueue.length > 0) {
+      let failedRequestsCount = 0;
+      const failedUids = new Set<string>();
+      while (this.requestQueue.length > 0 && !this.isAborted) {
         const req = this.requestQueue.shift()!;
         
         let attempts = 0;
         const maxAttempts = 3;
         let success = false;
-        while (!success && attempts < maxAttempts) {
+        while (!success && attempts < maxAttempts && !this.isAborted) {
           try {
             attempts++;
             const { label, uid } = req.userData;
@@ -439,16 +450,22 @@ export class WeiboScraper {
             if (label === 'PROFILE_PAGE') {
               await this.handleProfilePage(req.userData);
             } else if (label === 'SEARCH_PAGE') {
-              await this.handleSearchPage(req.url, req.userData);
+              await this.handleSearchPage(req.url, { ...req.userData, hasPriorFailure: failedUids.has(req.userData.uid) });
             }
             success = true;
           } catch (err: any) {
             logger.error(`请求失败 (${attempts}/${maxAttempts}): ${req.url}。错误: ${err.message || err}`);
-            if (err instanceof SessionExpiredError || err.message?.includes('检测到登录会话过期')) {
+            if (this.isSessionError(err)) {
               logger.error('检测到登录会话已过期，停止当前爬取队列。由上层调度统一处理重新鉴权。');
               throw err;
             }
             if (attempts >= maxAttempts) {
+              failedRequestsCount++;
+              failedUids.add(req.userData.uid);
+              const stats = this.activeStats.get(req.userData.uid);
+              if (stats) {
+                stats.errors.push(`页面请求失败 (${req.url}): ${err.message || err}`);
+              }
               logger.error(`请求已放弃: ${req.url}`);
             } else {
               await new Promise(resolve => setTimeout(resolve, 3000 * attempts));
@@ -461,23 +478,31 @@ export class WeiboScraper {
       }
 
       const durationSec = ((Date.now() - startTime) / 1000).toFixed(1);
-      logger.info('微博爬虫增量同步运行成功！');
-
-      let summary = this.generateSummaryMessage(durationSec);
 
       let totalPosts = 0;
       let totalMedia = 0;
       let totalComments = 0;
+      let totalErrors = failedRequestsCount;
       const targetUsers: string[] = [];
       for (const [uid, stats] of this.activeStats.entries()) {
         targetUsers.push(uid);
         totalPosts += stats.postsCount;
         totalComments += stats.commentsCount;
         totalMedia += (stats.imagesCount + stats.videosCount + stats.livePhotosCount + stats.audiosCount);
+        totalErrors += stats.errors.length;
       }
 
+      const hasErrors = totalErrors > 0 || this.isAborted;
+      if (hasErrors) {
+        logger.warn(`微博爬虫增量同步结束，但存在 ${totalErrors} 个错误${this.isAborted ? '（或被中断）' : ''}。`);
+      } else {
+        logger.info('微博爬虫增量同步运行成功！');
+      }
+
+      let summary = this.generateSummaryMessage(durationSec);
+
       const hookContext: HookContext = {
-        status: 'SUCCESS',
+        status: hasErrors ? 'FAILED' : 'SUCCESS',
         taskType: 'INCREMENTAL',
         triggerSource,
         postsCount: totalPosts,
@@ -701,7 +726,7 @@ export class WeiboScraper {
     let latestPostTimestamp = 0;
     let crawlCompletedNormally = false;
 
-    while (keepCrawling) {
+    while (keepCrawling && !this.isAborted) {
       logger.info(`正在获取博主 ${screenName} (${uid}) 的第 ${pageNum} 页数据...`);
       let mymblogData: any = null;
 
@@ -713,12 +738,18 @@ export class WeiboScraper {
         });
         mymblogData = response.data;
       } catch (err: any) {
+        if (this.isSessionError(err)) throw err;
         logger.error(`获取第 ${pageNum} 页 mymblog 数据失败: ${err.message}`);
         // 网络请求失败，跳出循环。由于 crawlCompletedNormally 为 false，不会推进游标，避免断点丢失
         break;
       }
 
-      const list = mymblogData?.data?.list || [];
+      if (!mymblogData || mymblogData.ok === 0 || !mymblogData.data) {
+        logger.warn(`第 ${pageNum} 页 mymblog 返回异常结构 (ok=${mymblogData?.ok})，保留游标不推进。`);
+        break;
+      }
+
+      const list = mymblogData.data.list || [];
       if (list.length === 0) {
         logger.info(`在第 ${pageNum} 页上未发现 ${displayName} 的更多微博。`);
         crawlCompletedNormally = true;
@@ -727,7 +758,10 @@ export class WeiboScraper {
 
       logger.info(`成功获取到第 ${pageNum} 页的 ${list.length} 条微博。开始处理...`);
 
-      for (const rawPost of list) {
+      for (let idx = 0; idx < list.length; idx++) {
+        const rawPost = list[idx];
+        if (this.isAborted) break;
+        if (!rawPost || typeof rawPost !== 'object') continue;
         const parsedPost: ParsedPost = parsePost(rawPost);
 
         // Verify author ID
@@ -756,7 +790,7 @@ export class WeiboScraper {
         const postDateStr = parsedPost.time.substring(0, 10);
         const alreadyCrawled = await this.isPostAlreadyCrawled(uid, screenName, postDateStr, parsedPost.id);
         if (alreadyCrawled) {
-          logger.info(`微博 ID ${parsedPost.id} 之前已抓取过且已保存。跳过此条。`);
+          logger.info(`⏭️ 跳过已抓取微博 ${formatPostLabel(parsedPost.time, parsedPost.id)}`);
           continue;
         }
 
@@ -765,6 +799,8 @@ export class WeiboScraper {
           logger.debug(`跳过转发微博，ID: ${parsedPost.id}`);
           continue;
         }
+
+        logger.info(`📌 [${idx + 1}/${list.length}] 开始爬取 ${formatPostLabel(parsedPost.time, parsedPost.id)} 的微博`);
 
         // Process long text
         if (rawPost.isLongText) {
@@ -781,6 +817,7 @@ export class WeiboScraper {
               parsedPost.content = cleanHtmlText(longTextData.data.longTextContent);
             }
           } catch (err: any) {
+            if (this.isSessionError(err)) throw err;
             logger.error(`加载长正文微博 ${parsedPost.id} 失败: ${err.message}`);
           }
         }
@@ -791,11 +828,13 @@ export class WeiboScraper {
           this.markPostAsCrawled(uid, postDateStr, parsedPost.id);
           this.updatePostStats(uid, parsedPost, comments);
         } catch (err: any) {
+          if (this.isSessionError(err)) throw err;
           logger.error(`处理微博 ID ${parsedPost.id} 时出错: ${err.message}`);
           const stats = this.activeStats.get(uid);
           if (stats) {
             stats.errors.push(`微博 ${parsedPost.id}: ${err.message}`);
           }
+          crawlCompletedNormally = false;
         }
 
         // Anti-scraping delay
@@ -810,7 +849,7 @@ export class WeiboScraper {
     }
 
     // 仅当抓取正常结束（到达末尾或遇到已知游标）时才推进游标，严防因网络异常导致游标过早跳变而漏抓老微博
-    if (crawlCompletedNormally) {
+    if (crawlCompletedNormally && !this.isAborted) {
       const rawEnd = userData?.effectiveEndDate || config.END_DATE;
       const targetEnd = formatCursorDateStr(rawEnd) || rawEnd;
       let cursorTimestamp = latestPostTimestamp > 0 ? latestPostTimestamp : Date.now();
@@ -865,15 +904,17 @@ export class WeiboScraper {
     let latestPostTimestamp = 0;
 
     // Fetch detail and comments for each mid
-    for (const mid of mids) {
+    for (let idx = 0; idx < mids.length; idx++) {
+      const mid = mids[idx];
+      if (this.isAborted) break;
       // Check if post is already crawled (skip check if running in targeted mode)
       const alreadyCrawled = !isTargeted && await this.isPostAlreadyCrawled(uid, screenName, currentDay, mid);
       if (alreadyCrawled) {
-        logger.info(`微博 ID ${mid} 之前已抓取过且已保存。跳过此条。`);
+        logger.info(`⏭️ 跳过已抓取微博 (${mid})`);
         continue;
       }
 
-      logger.info(`正在使用 ajax/statuses/show 获取微博 ${mid} 的详情...`);
+      logger.debug(`正在使用 ajax/statuses/show 获取微博 ${mid} 的详情...`);
       try {
         const response = await this.makeRequest(`https://weibo.com/ajax/statuses/show?id=${mid}`, {
           method: 'GET',
@@ -926,9 +967,11 @@ export class WeiboScraper {
 
         // Filter original posts
         if (config.ONLY_ORIGINAL && parsedPost.is_retweet) {
-          logger.info(`微博 ${parsedPost.id} 为转发微博，根据 ONLY_ORIGINAL=true 配置已跳过。`);
+          logger.info(`⏭️ 跳过转发微博 ${formatPostLabel(parsedPost.time, parsedPost.id)} (ONLY_ORIGINAL=true)`);
           continue;
         }
+
+        logger.info(`📌 [${idx + 1}/${mids.length}] 开始爬取 ${formatPostLabel(parsedPost.time, parsedPost.id)} 的微博`);
 
         // Fetch long text if needed
         if (postData.isLongText) {
@@ -943,6 +986,7 @@ export class WeiboScraper {
               parsedPost.content = cleanHtmlText(longTextData.data.longTextContent);
             }
           } catch (err: any) {
+            if (this.isSessionError(err)) throw err;
             logger.error(`在搜索页加载长正文微博 ${parsedPost.id} 失败: ${err.message}`);
           }
         }
@@ -955,6 +999,7 @@ export class WeiboScraper {
         // Standard delay
         await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 500));
       } catch (err: any) {
+        if (this.isSessionError(err)) throw err;
         logger.error(`处理微博 ID ${mid} 时出错: ${err.message}`);
         const stats = this.activeStats.get(uid);
         if (stats) {
@@ -975,26 +1020,35 @@ export class WeiboScraper {
       logger.info(`已将下一页搜索页（第 ${nextPageNum} 页）加入队列优先处理，针对日期 ${currentDay}`);
     } else {
       logger.info(`已完成日期 ${currentDay} 的所有搜索页爬取。`);
-      if (!isTargeted) {
+      const canAdvanceCursor =
+        !isTargeted &&
+        !this.isAborted &&
+        !userData.hasPriorFailure &&
+        !(this.activeStats.get(uid)?.errors?.length) &&
+        (config.DATE_ORDER === 'asc' || currentDay === actualStartDate);
+      if (canAdvanceCursor) {
         let cursorTimestamp = Date.now();
         const rawEnd = effectiveEndDate || config.END_DATE;
         const targetEnd = formatCursorDateStr(rawEnd) || rawEnd;
-        if (targetEnd && currentDay === targetEnd) {
+        const cursorTargetDay = config.DATE_ORDER === 'desc' ? (targetEnd || currentDay) : currentDay;
+        if (targetEnd && cursorTargetDay === targetEnd) {
           if (targetEnd !== getTodayString()) {
             const endTs = Date.parse(`${targetEnd}T23:59:59+08:00`);
             if (!isNaN(endTs)) {
               cursorTimestamp = endTs;
             }
           }
-        } else if (currentDay !== getTodayString()) {
-          const dayEndTs = Date.parse(`${currentDay}T23:59:59+08:00`);
+        } else if (cursorTargetDay !== getTodayString()) {
+          const dayEndTs = Date.parse(`${cursorTargetDay}T23:59:59+08:00`);
           if (!isNaN(dayEndTs)) {
             cursorTimestamp = dayEndTs;
           }
         }
         this.updateCursorForUser(uid, screenName, cursorTimestamp);
-      } else {
+      } else if (isTargeted) {
         logger.info(`已跳过 ${displayName} 的游标文件更新，因为这是定向运行任务。`);
+      } else {
+        logger.info(`已暂缓推进 ${displayName} 的游标文件（${config.DATE_ORDER === 'desc' ? '倒序模式等待最早日期完成' : '存在前置失败日期'}）。`);
       }
     }
   }
@@ -1022,7 +1076,7 @@ export class WeiboScraper {
     const shouldStream = threshold > 0 && config.SCRAPE_COMMENTS && expectedComments >= threshold;
 
     if (shouldStream) {
-      logger.info(`[流式策略] 微博 ${parsedPost.id} 预计爬取评论较多 (${expectedComments}条，阈值: ${threshold})，启用正文优先归档与评论流式同步...`);
+      logger.info(`  ├─ ⚡ 评论较多 (${expectedComments}条 ≥ ${threshold})，启用正文优先归档与流式同步`);
       // 1. 先行安全归档博文正文及超清媒体，确保后续网络中断不丢失正文与视频/图片
       await this.pipeline.processPost(parsedPost, screenName, uid);
 
@@ -1038,14 +1092,19 @@ export class WeiboScraper {
       }
 
       // 3. 最终全量同步更新（Markdown 原地替换，日 JSON 替换更新），即便中途报错也紧急保存已抓取的数据到本地
+      let finishFailed = false;
       try {
         await this.pipeline.finishPostComments(parsedPost, comments, screenName, uid);
       } catch (finishErr: any) {
+        finishFailed = true;
         logger.error(`最终全量更新微博 ${parsedPost.id} 到存储介质失败: ${finishErr.message}`);
       }
 
       if (scrapeError) {
         throw scrapeError;
+      }
+      if (finishFailed) {
+        throw new Error(`微博 ${parsedPost.id} 最终写入存储介质失败`);
       }
     } else {
       // 传统轻量模式
@@ -1150,6 +1209,7 @@ export class WeiboScraper {
           commentsData = response.data;
         } catch (err: any) {
           spinner.stop();
+          if (this.isSessionError(err)) throw err;
           logger.error(`获取微博 ${postId} 的评论失败 (flow=${currentFlow}): ${err.message}`);
           break;
         }
@@ -1162,7 +1222,7 @@ export class WeiboScraper {
         }
 
         for (const rawComment of data) {
-          if (this.isAborted) break;
+          if (this.isAborted || parsedComments.length >= limit) break;
           const parsedComment = parseComment(rawComment, postId);
           if (!seenCommentIds.has(parsedComment.id)) {
             seenCommentIds.add(parsedComment.id);
@@ -1172,7 +1232,7 @@ export class WeiboScraper {
 
           const rawReplies = rawComment.comments || [];
           for (const rawReply of rawReplies) {
-            if (this.isAborted) break;
+            if (this.isAborted || parsedComments.length >= limit) break;
             const parsedReply = parseComment(rawReply, postId, parsedComment.id);
             if (!seenCommentIds.has(parsedReply.id)) {
               seenCommentIds.add(parsedReply.id);
@@ -1243,9 +1303,9 @@ export class WeiboScraper {
 
     const finalCount = Math.min(parsedComments.length, limit);
     if (process.stdout.isTTY) {
-      spinner.stop(`成功获取到微博 ${postId} 的 ${finalCount} 条评论`);
+      spinner.stop(`  ├─ 💬 已获取评论 ${finalCount} 条`);
     } else {
-      logger.info(`成功获取到微博 ${postId} 的 ${finalCount} 条评论`);
+      logger.info(`  ├─ 💬 已获取评论 ${finalCount} 条`);
     }
     return parsedComments.slice(0, limit);
   }
@@ -1276,6 +1336,7 @@ export class WeiboScraper {
         });
         subCommentsData = response.data;
       } catch (err: any) {
+        if (this.isSessionError(err)) throw err;
         logger.warn(`获取主评论 ${parentCommentId} 的子评论（楼中楼）失败: ${err.message}`);
         break;
       }
@@ -1467,6 +1528,7 @@ export class WeiboScraper {
    * Crawl a single Weibo post directly by url, BID, or MID
    */
   async crawlSinglePost(urlOrIdOrBid: string, triggerSource: 'CLI' | 'TG_BOT' = 'CLI'): Promise<{ success: boolean; message: string }> {
+    this.isAborted = false;
     let rawId = "";
     if (urlOrIdOrBid.includes("/") || urlOrIdOrBid.includes("\\")) {
       const parts = urlOrIdOrBid.trim().split(/[/\\]/);
@@ -1490,15 +1552,15 @@ export class WeiboScraper {
     const startTime = Date.now();
     logger.info(`Starting targeted crawl for post: ${rawId} (resolved MID: ${mid})...`);
 
-    // Ensure session is active
-    await AuthManager.ensureLogin("✅ 扫码登录成功！正在开始抓取单条微博，请稍候...");
-
-    // Initialize pipeline
-    await this.pipeline.initialize();
-
     let targetAuthorUid = "";
 
     try {
+      // Ensure session is active
+      await AuthManager.ensureLogin("✅ 扫码登录成功！正在开始抓取单条微博，请稍候...");
+
+      // Initialize pipeline
+      await this.pipeline.initialize();
+
       // Fetch post JSON data: try rawId and resolved mid with fallback
       logger.info(`正在获取微博 ${rawId || mid} 数据...`);
       let postData: any = null;
@@ -1540,6 +1602,7 @@ export class WeiboScraper {
       }
 
       logger.info(`已解析作者: ${screenName} (UID: ${uid})`);
+      logger.info(`📌 开始爬取 ${formatPostLabel(parsedPost.time, parsedPost.id)} 的微博`);
 
       // 确保单条定向抓取的目标博主详细资料（<UID>.txt 及 profile/ 头像与背景图片）已生成归档
       await BloggerProfileManager.getInstance().ensureBloggerProfile(uid, screenName);
@@ -1558,6 +1621,7 @@ export class WeiboScraper {
             parsedPost.content = cleanHtmlText(longTextData.data.longTextContent);
           }
         } catch (ltErr: any) {
+          if (this.isSessionError(ltErr)) throw ltErr;
           logger.error(`加载单条微博 ${parsedPost.id} 的长正文失败: ${ltErr.message}`);
         }
       }
@@ -1664,44 +1728,49 @@ export class WeiboScraper {
    * Crawl all posts of a specific date for a specific UID
    */
   async crawlDateForUser(uid: string, rawDateStr: string, triggerSource: 'CLI' | 'TG_BOT' = 'CLI'): Promise<{ success: boolean; message: string }> {
+    this.isAborted = false;
     const dateMatch = rawDateStr.trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
     const dateStr = dateMatch
       ? `${dateMatch[1]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[3].padStart(2, '0')}`
       : rawDateStr.trim();
-    // 自动同步并归档博主详细资料（<UID>.txt 及 profile/ 头像与背景图片）
-    const knownName = this.getBloggerName(uid);
-    const profile = await BloggerProfileManager.getInstance().ensureBloggerProfile(uid, knownName);
-    const bloggerName = profile?.screenName || (await this.getScreenName(uid)) || knownName || uid;
-    const displayName = bloggerName === uid ? uid : `${bloggerName} (${uid})`;
-    logger.info(`正在对 ${displayName} 在日期 ${dateStr} 启动定向爬取...`);
 
     const startTime = Date.now();
-    this.activeStats.set(uid, {
-      name: bloggerName,
-      postsCount: 0,
-      originalCount: 0,
-      retweetCount: 0,
-      commentsCount: 0,
-      rootCommentsCount: 0,
-      subCommentsCount: 0,
-      imagesCount: 0,
-      videosCount: 0,
-      livePhotosCount: 0,
-      audiosCount: 0,
-      dateRange: dateStr,
-      errors: [],
-      postSummaries: []
-    });
-
-    // Ensure session is active
-    await AuthManager.ensureLogin("✅ 扫码登录成功！正在开始抓取指定日期数据，请稍候...");
-
-    // Initialize pipeline
-    await this.pipeline.initialize();
+    const knownName = this.getBloggerName(uid);
+    let bloggerName = knownName || uid;
+    let displayName = bloggerName === uid ? uid : `${bloggerName} (${uid})`;
 
     const searchUrl = `https://s.weibo.com/weibo?q=uid:${uid}&typeall=1&suball=1&timescope=custom:${dateStr}:${dateStr}&page=1`;
     
     try {
+      // Ensure session is active before fetching blogger profile
+      await AuthManager.ensureLogin("✅ 扫码登录成功！正在开始抓取指定日期数据，请稍候...");
+
+      // Initialize pipeline
+      await this.pipeline.initialize();
+
+      // 自动同步并归档博主详细资料（<UID>.txt 及 profile/ 头像与背景图片）
+      const profile = await BloggerProfileManager.getInstance().ensureBloggerProfile(uid, knownName);
+      bloggerName = profile?.screenName || (await this.getScreenName(uid)) || knownName || uid;
+      displayName = bloggerName === uid ? uid : `${bloggerName} (${uid})`;
+      logger.info(`正在对 ${displayName} 在日期 ${dateStr} 启动定向爬取...`);
+
+      this.activeStats.set(uid, {
+        name: bloggerName,
+        postsCount: 0,
+        originalCount: 0,
+        retweetCount: 0,
+        commentsCount: 0,
+        rootCommentsCount: 0,
+        subCommentsCount: 0,
+        imagesCount: 0,
+        videosCount: 0,
+        livePhotosCount: 0,
+        audiosCount: 0,
+        dateRange: dateStr,
+        errors: [],
+        postSummaries: []
+      });
+
       this.requestQueue = [{
         url: searchUrl,
         userData: {
@@ -1716,7 +1785,7 @@ export class WeiboScraper {
         }
       }];
 
-      while (this.requestQueue.length > 0) {
+      while (this.requestQueue.length > 0 && !this.isAborted) {
         const req = this.requestQueue.shift()!;
         await this.handleSearchPage(req.url, req.userData);
         if (this.requestQueue.length > 0) {
@@ -1732,8 +1801,9 @@ export class WeiboScraper {
       const mediaCount = (stats?.imagesCount || 0) + (stats?.videosCount || 0) + (stats?.livePhotosCount || 0) + (stats?.audiosCount || 0);
       const commentsCount = stats?.commentsCount || 0;
 
+      const hasErrors = Boolean(stats?.errors?.length) || this.isAborted;
       const hookContext: HookContext = {
-        status: 'SUCCESS',
+        status: hasErrors ? 'FAILED' : 'SUCCESS',
         taskType: 'TARGETED_DATE',
         triggerSource,
         postsCount,
@@ -1749,7 +1819,7 @@ export class WeiboScraper {
         message += formatHookSummaryForReport(hookRes);
       }
 
-      return { success: true, message };
+      return { success: !hasErrors, message };
     } catch (err: any) {
       logger.error(`定向日期爬取失败:`, err);
       const durationMs = Date.now() - startTime;

@@ -78,6 +78,23 @@ export function resolveMysqlConnection(): string | Knex.MySqlConnectionConfig {
     logger.info('已自动处理并剥离 MySQL 连接串中不被 mysql2 驱动直接支持的 ssl-mode/ssl 参数，避免触发驱动警告。');
   }
 
+function buildMysqlConnectionWithSsl(sanitizedUri: string, ssl: Record<string, any>) {
+  try {
+    const u = new URL(sanitizedUri);
+    return {
+      host: u.hostname,
+      port: u.port ? parseInt(u.port, 10) : 3306,
+      user: decodeURIComponent(u.username),
+      password: decodeURIComponent(u.password),
+      database: u.pathname.replace(/^\//, ''),
+      ssl,
+    };
+  } catch {
+    logger.warn('无法解析 MySQL 连接串为标准 URL，将回退使用原始连接串。');
+    return sanitizedUri;
+  }
+}
+
   // 1. 自定义 CA 证书：若配置了 DB_SSL_CA，优先加载证书并启用安全 SSL 连接
   if (config.DB_SSL_CA) {
     const caPath = path.isAbsolute(config.DB_SSL_CA)
@@ -85,13 +102,10 @@ export function resolveMysqlConnection(): string | Knex.MySqlConnectionConfig {
       : path.resolve(process.cwd(), config.DB_SSL_CA);
     if (fs.existsSync(caPath)) {
       logger.info(`已加载自定义 MySQL SSL CA 证书: ${caPath}`);
-      return {
-        uri: sanitizedUri,
-        ssl: {
-          ca: fs.readFileSync(caPath),
-          rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
-        },
-      } as any;
+      return buildMysqlConnectionWithSsl(sanitizedUri, {
+        ca: fs.readFileSync(caPath),
+        rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
+      });
     } else {
       logger.warn(`指定的 DB_SSL_CA 证书文件不存在: ${caPath}，将使用连接串默认设置。`);
     }
@@ -100,12 +114,9 @@ export function resolveMysqlConnection(): string | Knex.MySqlConnectionConfig {
   // 2. 若显式或推导需要启用 SSL（如云数据库的 ssl-mode 参数或 DB_SSL=true）
   if (sslRequested === true) {
     logger.info(`已启用 MySQL SSL 安全加密连接 (rejectUnauthorized=${config.DB_SSL_REJECT_UNAUTHORIZED})。`);
-    return {
-      uri: sanitizedUri,
-      ssl: {
-        rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
-      },
-    } as any;
+    return buildMysqlConnectionWithSsl(sanitizedUri, {
+      rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
+    });
   }
 
   // 3. 默认情况（本地环境、内网无 SSL 数据库）：原生明文连接，不注入 ssl 参数
@@ -286,6 +297,7 @@ export async function initializeSchema(db: Knex): Promise<void> {
       table.text('cdn_audios');
       table.text('local_audios');
       table.text('audio_transcript');
+      table.text('poll');
       table.boolean('is_retweet');
       table.string('retweeted_id');
       table.string('retweeted_user');
@@ -303,6 +315,13 @@ export async function initializeSchema(db: Knex): Promise<void> {
         table.text('audio_transcript');
       });
       logger.info('Migrated table "posts": added audio columns.');
+    }
+    const hasPollCol = await db.schema.hasColumn('posts', 'poll');
+    if (!hasPollCol) {
+      await db.schema.alterTable('posts', (table) => {
+        table.text('poll');
+      });
+      logger.info('Migrated table "posts": added poll column.');
     }
   }
 
@@ -395,6 +414,7 @@ export async function upsertPost(db: Knex, post: any): Promise<void> {
     cdn_audios: JSON.stringify(post.cdn_audios || []),
     local_audios: JSON.stringify(post.local_audios || []),
     audio_transcript: post.audio_transcript || '',
+    poll: post.poll ? JSON.stringify(post.poll) : null,
     is_retweet: post.is_retweet,
     retweeted_id: post.retweeted_id,
     retweeted_user: post.retweeted_user,

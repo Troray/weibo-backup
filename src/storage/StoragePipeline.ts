@@ -1,7 +1,7 @@
 import * as path from 'path';
 import * as fs from 'fs';
 import { config } from '../config';
-import { logger } from '../utils/logger';
+import { logger, formatPostLabel, logColor } from '../utils/logger';
 import { ParsedPost, ParsedComment } from '../scraper/parser';
 import { MediaDownloader } from '../downloader/MediaDownloader';
 import { getDb, initializeSchema, upsertPost, upsertComment } from './db';
@@ -36,9 +36,13 @@ export class StoragePipeline {
    * Helper to resolve output directory paths for a post.
    */
   private getStorageDirs(post: ParsedPost, screenName: string) {
-    const sanitizedScreenName = screenName.replace(/[\\/:*?"<>|]/g, '_').trim();
+    let sanitizedScreenName = (screenName || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+    if (!sanitizedScreenName || sanitizedScreenName === '.' || sanitizedScreenName === '..') {
+      sanitizedScreenName = 'unknown_user';
+    }
     const userDir = path.join(config.OUTPUT_DIR, sanitizedScreenName);
-    const monthSubDir = post.time.substring(0, 7); // "YYYY-MM"
+    const rawMonth = (post.time || '').substring(0, 7);
+    const monthSubDir = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : 'unknown-month';
     const monthDir = path.join(userDir, monthSubDir);
 
     if (!fs.existsSync(monthDir)) {
@@ -55,7 +59,8 @@ export class StoragePipeline {
     if (!fs.existsSync(jsonDir)) {
       fs.mkdirSync(jsonDir, { recursive: true });
     }
-    const dateStr = post.time.substring(0, 10); // "YYYY-MM-DD"
+    const rawDate = (post.time || '').substring(0, 10);
+    const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : 'unknown-date';
     const jsonPath = path.join(jsonDir, `${dateStr}.json`);
 
     let dailyPosts: any[] = [];
@@ -67,7 +72,14 @@ export class StoragePipeline {
           dailyPosts = parsed;
         }
       } catch (e) {
-        logger.warn(`解析已存在的 JSON 文件 ${jsonPath} 失败，将覆盖写入:`, e);
+        const backupPath = `${jsonPath}.corrupt.${Date.now()}`;
+        try {
+          fs.copyFileSync(jsonPath, backupPath);
+          logger.error(`解析已存在的 JSON 文件 ${jsonPath} 失败，已备份损坏文件至 ${backupPath}:`, e);
+        } catch (backupErr) {
+          logger.error(`解析并备份 JSON 文件 ${jsonPath} 失败:`, e, backupErr);
+          throw e;
+        }
       }
     }
 
@@ -83,7 +95,14 @@ export class StoragePipeline {
       dailyPosts.push(newEntry);
     }
 
-    fs.writeFileSync(jsonPath, JSON.stringify(dailyPosts, null, 2), 'utf8');
+    const tempPath = `${jsonPath}.tmp.${process.pid}.${Date.now()}`;
+    try {
+      fs.writeFileSync(tempPath, JSON.stringify(dailyPosts, null, 2), 'utf8');
+      fs.renameSync(tempPath, jsonPath);
+    } catch (err) {
+      try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+      throw err;
+    }
   }
 
   /**
@@ -103,8 +122,10 @@ export class StoragePipeline {
       user_name: screenName
     };
 
+    const label = formatPostLabel(post.time, post.id);
+
     // 1. 下载博文多媒体
-    logger.info(`开始为微博 ${post.id} 下载媒体资源... (图片: ${post.cdn_images.length} 张, 视频: ${post.cdn_videos.length} 个, 实况: ${post.cdn_livephotos.length} 个, 语音: ${post.cdn_audios?.length || 0} 个, 类型: ${post.is_retweet ? '转发' : '原创'})`);
+    logger.info(`  ├─ 🖼️ 媒体: 图片 ${post.cdn_images.length} | 视频 ${post.cdn_videos.length} | 实况 ${post.cdn_livephotos.length} | 语音 ${post.cdn_audios?.length || 0} (${post.is_retweet ? '转发' : '原创'})`);
     try {
       const localMedia = await this.downloader.downloadPostMedia(
         post.id,
@@ -132,12 +153,14 @@ export class StoragePipeline {
       logger.error(`为微博 ${post.id} 下载媒体资源出错:`, mediaErr);
     }
 
+    const archivedTargets: string[] = [];
+
     // 2. 写入数据库 posts 表
     if (config.DB_TYPE) {
       try {
         const db = getDb();
         await upsertPost(db, enrichedPost);
-        logger.info(`微博 ${post.id} 正文数据已预先保存到数据库。`);
+        archivedTargets.push('DB');
       } catch (dbErr) {
         logger.error(`预先保存微博 ${post.id} 到数据库失败:`, dbErr);
       }
@@ -147,7 +170,7 @@ export class StoragePipeline {
     if (config.SAVE_TYPES.includes('csv')) {
       try {
         await appendPostToCsv(enrichedPost, userDir, monthSubDir);
-        logger.info(`微博 ${post.id} 正文已预先写入 CSV。`);
+        archivedTargets.push('CSV');
       } catch (csvErr) {
         logger.error(`预先写入微博 ${post.id} 到 CSV 失败:`, csvErr);
       }
@@ -157,6 +180,7 @@ export class StoragePipeline {
     if (config.SAVE_TYPES.includes('markdown')) {
       try {
         await appendPostToMarkdown(enrichedPost, [], userDir, monthSubDir, uid);
+        archivedTargets.push('MD');
       } catch (mdErr) {
         logger.error(`预先写入微博 ${post.id} 到 Markdown 失败:`, mdErr);
       }
@@ -166,13 +190,13 @@ export class StoragePipeline {
     if (config.SAVE_TYPES.includes('json')) {
       try {
         this.saveDailyJson(enrichedPost, [], monthDir);
-        logger.info(`微博 ${post.id} 的原始 JSON 数据已预先保存到每日文件。`);
+        archivedTargets.push('JSON');
       } catch (jsonErr) {
         logger.error(`预先写入微博 ${post.id} 到 JSON 发生错误:`, jsonErr);
       }
     }
 
-    logger.info(`✅ 微博 ${post.id} 正文及媒体已优先安全归档！接下来开始抓取评论...`);
+    logger.info(`  ├─ 💾 ${label} 正文及媒体已预先归档 (${archivedTargets.join(' / ') || '无'})`);
   }
 
   /**
@@ -225,10 +249,11 @@ export class StoragePipeline {
       user_name: screenName
     };
 
+    const label = formatPostLabel(post.time, post.id);
     let enrichedComments = [...allComments];
     // 下载评论媒体（若开启）
     if (config.DOWNLOAD_COMMENT_MEDIA && allComments.length > 0) {
-      logger.info(`开始为微博 ${post.id} 的评论下载媒体资源...`);
+      logger.debug(`开始为微博 ${post.id} 的评论下载媒体资源...`);
       try {
         const commentMediaMap = await this.downloader.downloadCommentMedia(
           allComments,
@@ -236,7 +261,7 @@ export class StoragePipeline {
           monthSubDir
         );
         enrichedComments = allComments.map(c => {
-          const localPath = commentMediaMap.get(c.id) || null;
+          const localPath = commentMediaMap.get(c.id) ?? c.local_image ?? null;
           c.local_image = localPath;
           return {
             ...c,
@@ -248,6 +273,8 @@ export class StoragePipeline {
       }
     }
 
+    const syncedTargets: string[] = [];
+
     // 1. 确保数据库完整
     if (config.DB_TYPE) {
       try {
@@ -256,7 +283,7 @@ export class StoragePipeline {
         for (const comment of enrichedComments) {
           await upsertComment(db, comment);
         }
-        logger.info(`微博 ${post.id}（含 ${enrichedComments.length} 条评论）已全量同步到数据库。`);
+        syncedTargets.push('DB');
       } catch (dbErr) {
         logger.error(`最终同步微博 ${post.id} 及评论到数据库失败:`, dbErr);
       }
@@ -268,8 +295,8 @@ export class StoragePipeline {
         await appendPostToCsv(enrichedPost, userDir, monthSubDir);
         if (enrichedComments.length > 0) {
           await appendCommentsToCsv(enrichedComments, userDir, monthSubDir);
-          logger.info(`微博 ${post.id} 全部评论已同步写入 CSV。`);
         }
+        syncedTargets.push('CSV');
       } catch (csvErr) {
         logger.error(`最终同步微博 ${post.id} 到 CSV 失败:`, csvErr);
       }
@@ -279,6 +306,7 @@ export class StoragePipeline {
     if (config.SAVE_TYPES.includes('markdown')) {
       try {
         await appendPostToMarkdown(enrichedPost, enrichedComments, userDir, monthSubDir, uid);
+        syncedTargets.push('MD');
       } catch (mdErr) {
         logger.error(`最终覆盖更新微博 ${post.id} 到 Markdown 失败:`, mdErr);
       }
@@ -288,11 +316,13 @@ export class StoragePipeline {
     if (config.SAVE_TYPES.includes('json')) {
       try {
         this.saveDailyJson(enrichedPost, enrichedComments, monthDir);
-        logger.info(`微博 ${post.id}（含 ${enrichedComments.length} 条评论）已全量更新到每日 JSON。`);
+        syncedTargets.push('JSON');
       } catch (jsonErr) {
         logger.error(`最终写入微博 ${post.id} 到 JSON 发生错误:`, jsonErr);
       }
     }
+
+    logger.info(`  └─ ${logColor.green('✅')} ${label} 微博及 ${enrichedComments.length} 条评论已全部写入 (${syncedTargets.join(' / ') || '无'})`);
   }
 
   /**
@@ -313,8 +343,10 @@ export class StoragePipeline {
       user_name: screenName
     };
 
+    const label = formatPostLabel(post.time, post.id);
+
     // 2. Download media assets concurrently
-    logger.info(`开始为微博 ${post.id} 下载媒体资源... (图片: ${post.cdn_images.length} 张, 视频: ${post.cdn_videos.length} 个, 实况: ${post.cdn_livephotos.length} 个, 语音: ${post.cdn_audios?.length || 0} 个, 类型: ${post.is_retweet ? '转发' : '原创'})`);
+    logger.info(`  ├─ 🖼️ 媒体: 图片 ${post.cdn_images.length} | 视频 ${post.cdn_videos.length} | 实况 ${post.cdn_livephotos.length} | 语音 ${post.cdn_audios?.length || 0} (${post.is_retweet ? '转发' : '原创'})`);
     try {
       const localMedia = await this.downloader.downloadPostMedia(
         post.id,
@@ -345,7 +377,7 @@ export class StoragePipeline {
     // 2.5 Download comment media concurrently
     let enrichedComments = [...comments];
     if (config.DOWNLOAD_COMMENT_MEDIA && comments.length > 0) {
-      logger.info(`开始为微博 ${post.id} 的评论下载媒体资源...`);
+      logger.debug(`开始为微博 ${post.id} 的评论下载媒体资源...`);
       try {
         const commentMediaMap = await this.downloader.downloadCommentMedia(
           comments,
@@ -353,7 +385,7 @@ export class StoragePipeline {
           monthSubDir
         );
         enrichedComments = comments.map(c => {
-          const localPath = commentMediaMap.get(c.id) || null;
+          const localPath = commentMediaMap.get(c.id) ?? c.local_image ?? null;
           c.local_image = localPath;
           return {
             ...c,
@@ -365,6 +397,8 @@ export class StoragePipeline {
       }
     }
 
+    const savedTargets: string[] = [];
+
     // 3. Save to database (SQLite / MySQL / Postgres)
     if (config.DB_TYPE) {
       try {
@@ -374,7 +408,7 @@ export class StoragePipeline {
         for (const comment of enrichedComments) {
           await upsertComment(db, comment);
         }
-        logger.info(`微博 ${post.id}（含 ${enrichedComments.length} 条评论）已成功保存到数据库。`);
+        savedTargets.push('DB');
       } catch (dbErr) {
         logger.error(`保存微博 ${post.id} 到数据库失败:`, dbErr);
       }
@@ -386,10 +420,8 @@ export class StoragePipeline {
         await appendPostToCsv(enrichedPost, userDir, monthSubDir);
         if (enrichedComments.length > 0) {
           await appendCommentsToCsv(enrichedComments, userDir, monthSubDir);
-          logger.info(`微博 ${post.id} 及评论已成功写入 CSV。`);
-        } else {
-          logger.info(`微博 ${post.id} 已成功写入 CSV。`);
         }
+        savedTargets.push('CSV');
       } catch (csvErr) {
         logger.error(`写入微博 ${post.id} 到 CSV 失败:`, csvErr);
       }
@@ -399,6 +431,7 @@ export class StoragePipeline {
     if (config.SAVE_TYPES.includes('markdown')) {
       try {
         await appendPostToMarkdown(enrichedPost, enrichedComments, userDir, monthSubDir, uid);
+        savedTargets.push('MD');
       } catch (mdErr) {
         logger.error(`写入微博 ${post.id} 到 Markdown 失败:`, mdErr);
       }
@@ -408,10 +441,12 @@ export class StoragePipeline {
     if (config.SAVE_TYPES.includes('json')) {
       try {
         this.saveDailyJson(enrichedPost, enrichedComments, monthDir);
-        logger.info(`微博 ${post.id} 的原始 JSON 数据已成功保存到每日文件`);
+        savedTargets.push('JSON');
       } catch (jsonErr) {
         logger.error(`写入微博 ${post.id} 到 JSON 发生错误:`, jsonErr);
       }
     }
+
+    logger.info(`  └─ ${logColor.green('✅')} ${label} 微博及 ${enrichedComments.length} 条评论已全部写入 (${savedTargets.join(' / ') || '无'})`);
   }
 }

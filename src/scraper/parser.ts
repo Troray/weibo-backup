@@ -1,5 +1,26 @@
 import { logger } from '../utils/logger';
 
+export interface ParsedPollOption {
+  id: string;
+  content: string;
+  part_num: number;
+  part_ratio: number;
+  pic?: string | null;
+}
+
+export interface ParsedPoll {
+  id: string;
+  title: string;
+  url: string;
+  is_multi_select: boolean;
+  minimum: number;
+  maximum: number;
+  total_votes: number;
+  unit_name: string;
+  expire_date: string;
+  options: ParsedPollOption[];
+}
+
 export interface ParsedPost {
   id: string;
   time: string;
@@ -18,6 +39,7 @@ export interface ParsedPost {
   cdn_audios: string[];
   local_audios: string[];
   audio_transcript?: string;
+  poll?: ParsedPoll | null;
   is_retweet: boolean;
   retweeted_id?: string | null;
   retweeted_user?: string | null;
@@ -83,15 +105,17 @@ export function formatBeijingISO(d: Date): string {
  * Converts Weibo's date format (e.g. "Sun Jun 30 15:30:00 +0800 2026") into Beijing Time (UTC+8) ISO string.
  */
 export function parseWeiboDate(dateStr: string): string {
-  if (!dateStr) return formatBeijingISO(new Date());
+  if (!dateStr) {
+    logger.warn('parseWeiboDate: received empty dateStr, falling back to current time.');
+    return formatBeijingISO(new Date());
+  }
   try {
     const d = new Date(dateStr);
     if (!isNaN(d.getTime())) {
       return formatBeijingISO(d);
     }
-  } catch (err) {
-    logger.warn(`Failed to parse date string: ${dateStr}, using current time.`);
-  }
+  } catch {}
+  logger.warn(`Failed to parse date string: "${dateStr}", falling back to current time.`);
   return formatBeijingISO(new Date());
 }
 
@@ -101,7 +125,7 @@ export function parseWeiboDate(dateStr: string): string {
 export function parsePost(raw: any): ParsedPost {
   const id = raw.idstr || raw.mid || '';
   const time = parseWeiboDate(raw.created_at);
-  logger.info(`[时间解析] 微博 ${id}: 原始 created_at="${raw.created_at}", 转换后 time="${time}"`);
+  logger.debug(`[时间解析] 微博 ${id}: 原始 created_at="${raw.created_at}", 转换后 time="${time}"`);
   
   // Decide which text to use. If isLongText, the caller will replace this content with the full text.
   let content = raw.text_raw || cleanHtmlText(raw.text || '');
@@ -124,17 +148,17 @@ export function parsePost(raw: any): ParsedPost {
     const rt = raw.retweeted_status;
     retweeted_id = rt.idstr || rt.mid || null;
     retweeted_user = rt.user?.screen_name || null;
-    // Check if retweet is deleted
+    // Check if retweet is deleted (still preserve media if present on rt)
+    mediaSource = rt;
     if (rt.text || rt.text_raw) {
       retweeted_content = rt.text_raw || cleanHtmlText(rt.text || '');
-      mediaSource = rt;
     } else {
       retweeted_content = '[原微博已删除]';
-      mediaSource = {}; // empty media source
     }
   }
 
   const { images, videos, livePhotos, audios, audioTranscript } = extractMedia(mediaSource);
+  const poll = extractPoll(raw) || (is_retweet && raw.retweeted_status ? extractPoll(raw.retweeted_status) : null);
 
   return {
     id,
@@ -154,11 +178,64 @@ export function parsePost(raw: any): ParsedPost {
     cdn_audios: audios,
     local_audios: [], // filled by MediaDownloader
     audio_transcript: audioTranscript,
+    poll,
     is_retweet,
     retweeted_id,
     retweeted_user,
     retweeted_content,
     raw
+  };
+}
+
+/**
+ * Extract poll/vote data from status.page_info.card_info.vote_object when present.
+ */
+function extractPoll(status: any): ParsedPoll | null {
+  const pageInfo = status?.page_info;
+  const voteObj = pageInfo?.card_info?.vote_object;
+  if (!voteObj || typeof voteObj !== 'object') {
+    return null;
+  }
+
+  const toSafeNum = (val: unknown, fallback = 0): number => {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
+  const title = cleanHtmlText(voteObj.content || pageInfo?.page_title || '');
+  const options: ParsedPollOption[] = Array.isArray(voteObj.vote_list)
+    ? voteObj.vote_list
+        .filter((opt: any) => opt && typeof opt === 'object')
+        .map((opt: any) => ({
+          id: String(opt.id || ''),
+          content: cleanHtmlText(opt.content || ''),
+          part_num: toSafeNum(opt.part_num, 0),
+          part_ratio: toSafeNum(opt.part_ratio, 0),
+          pic: opt.pic || null,
+        }))
+    : [];
+
+  if (!title && options.length === 0) {
+    return null;
+  }
+
+  let expireDate = '';
+  const expireTs = Number(voteObj.expire_date);
+  if (Number.isFinite(expireTs) && expireTs > 0) {
+    expireDate = formatBeijingISO(new Date(expireTs * 1000));
+  }
+
+  return {
+    id: String(voteObj.id || pageInfo?.page_id || ''),
+    title,
+    url: voteObj.target_url || pageInfo?.page_url || '',
+    is_multi_select: Boolean(voteObj.is_multi_select),
+    minimum: toSafeNum(voteObj.minimum, 1),
+    maximum: toSafeNum(voteObj.maximum, 1),
+    total_votes: toSafeNum(voteObj.part_info, 0),
+    unit_name: voteObj.part_num_unitname || '票',
+    expire_date: expireDate,
+    options,
   };
 }
 
@@ -334,12 +411,12 @@ function extractMedia(status: any): { images: string[]; videos: string[]; livePh
  * Parse a raw comment object returned from Weibo API.
  */
 export function parseComment(raw: any, postId: string, parentId: string | null = null): ParsedComment {
-  const id = raw.idstr || raw.id || '';
+  const id = String(raw.idstr || raw.id || '');
   const time = parseWeiboDate(raw.created_at);
   const content = raw.text_raw || cleanHtmlText(raw.text || '');
-  const user_id = raw.user?.idstr || raw.user?.id || '';
+  const user_id = String(raw.user?.idstr || raw.user?.id || '');
   const user_name = raw.user?.screen_name || '';
-  const ip_location = raw.source ? raw.source.replace('来自', '') : '';
+  const ip_location = typeof raw.source === 'string' ? raw.source.replace('来自', '') : '';
   const like_count = raw.like_counts || raw.like_count || 0;
 
   // Extract comment image (3-layered robust extraction)
