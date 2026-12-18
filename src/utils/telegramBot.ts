@@ -35,6 +35,19 @@ export class TelegramBot {
   private static isCrawling = false;
   private static isLoggingIn = false;
   private static schedulerTimer: NodeJS.Timeout | null = null;
+  private static activeScraper: WeiboScraper | null = null;
+
+  public static requestAbort(): boolean {
+    if (this.activeScraper && !this.activeScraper.isAborting()) {
+      this.activeScraper.requestAbort();
+      return true;
+    }
+    return false;
+  }
+
+  public static hasActiveScraper(): boolean {
+    return this.activeScraper !== null;
+  }
 
   /**
    * Start the Telegram polling listener loop
@@ -53,7 +66,7 @@ export class TelegramBot {
     if (config.SCHEDULE_CRAWL_TIME) {
       welcomeMsg += `• 定时同步: 北京时间 ${config.SCHEDULE_CRAWL_TIME}\n`;
     }
-    welcomeMsg += `• 指令交互: 发送 /menu 打开交互面板，发送 /help 查看指令手册，发送 /status 查看当前配置与状态。`;
+    welcomeMsg += `\n发送 /menu 打开交互面板\n发送 /help 查看指令手册\n发送 /status 查看当前配置与状态。`;
     await Notifier.sendText(welcomeMsg);
     await this.registerBotCommands();
 
@@ -131,7 +144,7 @@ export class TelegramBot {
 
     // Security Check: Verify Telegram Chat ID
     if (chatId !== config.TELEGRAM_CHAT_ID) {
-      logger.warn(`Unauthorized command attempt from Chat ID: ${chatId}. Expected ID: ${config.TELEGRAM_CHAT_ID}`);
+      logger.warn(`Unauthorized command attempt from Chat ID: ${chatId}.`);
       try {
         const token = config.TELEGRAM_BOT_TOKEN;
         const apiBase = config.TELEGRAM_API_BASE || 'https://api.telegram.org';
@@ -301,7 +314,9 @@ export class TelegramBot {
         logger.error("Login failed during bot command", err);
         await Notifier.sendText(`❌ 登录检查失败: ${err.message || err}`);
       } finally {
-        config.LOGIN_MODE = originalMode;
+        if (config.LOGIN_MODE === 'BOT_NOTIFY' && originalMode !== 'BOT_NOTIFY') {
+          config.LOGIN_MODE = originalMode;
+        }
         this.isLoggingIn = false;
       }
     })();
@@ -343,6 +358,7 @@ export class TelegramBot {
       try {
         await Notifier.sendText(startMsg);
         const scraper = new WeiboScraper();
+        this.activeScraper = scraper;
         const summary = await scraper.run('TG_BOT');
         await closeDb();
         await Notifier.sendText(summary);
@@ -353,6 +369,7 @@ export class TelegramBot {
         } catch { }
         await Notifier.sendText(`❌ 微博爬虫同步失败: ${err.message || err}`);
       } finally {
+        this.activeScraper = null;
         this.isCrawling = false;
       }
     })();
@@ -490,6 +507,10 @@ export class TelegramBot {
   }
 
   private static async handleProfileCommand(parts: string[]): Promise<void> {
+    if (this.isCrawling || this.isLoggingIn) {
+      await Notifier.sendText('⚠️ 当前正在执行抓取、清理或登录任务，请稍后再执行 /p。');
+      return;
+    }
     let uid = parts[1];
     if (!uid) {
       const activeUids = getActiveUids();
@@ -549,7 +570,7 @@ export class TelegramBot {
       let msg = "⚙️ 环境变量当前配置：\n";
       for (const [key, val] of Object.entries(env)) {
         if (key === 'START_DATE') continue;
-        const isSensitive = /token|chat_id|secret|password|uri/i.test(key);
+        const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(key);
         const displayVal = isSensitive ? "******" : val;
         if (displayVal === '') {
           msg += `\`${key}\` = \`""\`\n`;
@@ -568,7 +589,7 @@ export class TelegramBot {
         if (val === undefined) {
           await Notifier.sendText(`❌ 未找到变量：${key}`);
         } else {
-          const isSensitive = /token|chat_id|secret|password|uri/i.test(key);
+          const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(key);
           const displayVal = isSensitive ? "******" : val;
           if (displayVal === '') {
             await Notifier.sendText(`\`${key}\` = \`""\``, 'Markdown');
@@ -599,8 +620,20 @@ export class TelegramBot {
         writeEnv(key, value);
         if (key === 'SCHEDULE_CRAWL_TIME' || key === 'WEIBO_SCHEDULE_CRAWL_TIME') {
           this.startScheduler();
+        } else if (
+          key === 'WEIBO_SESSION_REFRESH_ENABLED' ||
+          key === 'SESSION_REFRESH_ENABLED' ||
+          key === 'WEIBO_SESSION_REFRESH_INTERVAL' ||
+          key === 'SESSION_REFRESH_INTERVAL'
+        ) {
+          const { sessionManager } = require('../auth/SessionManager');
+          if (config.WEIBO_SESSION_REFRESH_ENABLED) {
+            sessionManager.startKeepAlive(config.WEIBO_SESSION_REFRESH_INTERVAL);
+          } else {
+            sessionManager.stopKeepAlive();
+          }
         }
-        const isSensitive = /token|chat_id|secret|password|uri/i.test(key);
+        const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(key);
         const displayVal = isSensitive ? "******" : value;
         if (displayVal === '') {
           await Notifier.sendText(`✅ 已成功清空并重新加载配置：\`${key}\` = \`""\``, 'Markdown');
@@ -685,6 +718,7 @@ export class TelegramBot {
       try {
         await Notifier.sendText(startMsg);
         const scraper = new WeiboScraper();
+        this.activeScraper = scraper;
         let res;
         if (isDate) {
           res = await scraper.crawlDateForUser(resolvedUid, targetDate, 'TG_BOT');
@@ -701,10 +735,11 @@ export class TelegramBot {
         logger.error(`Error in bot crawl command:`, err);
         await Notifier.sendText(`❌ 定向爬取过程中发生错误: ${err.message || err}`);
       } finally {
-        this.isCrawling = false;
         try {
           await closeDb();
         } catch { }
+        this.activeScraper = null;
+        this.isCrawling = false;
       }
     })();
   }
@@ -754,45 +789,47 @@ export class TelegramBot {
     }
 
     this.isCrawling = true;
-    try {
-      if (isDate) {
-        const displayName = this.getBloggerDisplayName(resolvedUid);
-        let startMsg = `🗑️ 【已启动定向日期物理清理任务】\n\n`;
-        startMsg += `👤 目标博主: ${displayName}\n`;
-        startMsg += `📅 目标日期: ${targetDate}\n`;
-        startMsg += `⚠️ 操作说明: 将彻底删除该日期的微博、评论、本地图片/视频等磁盘媒体文件，并同步更新 Markdown、JSON、CSV 及数据库。\n\n`;
-        startMsg += `⏳ 正在执行物理清除，完成后将推送清理明细报告...`;
-        await Notifier.sendText(startMsg);
-      } else {
-        let startMsg = `🗑️ 【已启动单条微博定向物理清理任务】\n\n`;
-        startMsg += `🆔 目标对象: ${target}\n`;
-        startMsg += `⚠️ 操作说明: 将彻底删除该微博的所有备份数据（包括关联本地多媒体资产），并同步剔除 Markdown、JSON、CSV 及数据库记录。\n\n`;
-        startMsg += `⏳ 正在执行物理清除，完成后将推送清理明细报告...`;
-        await Notifier.sendText(startMsg);
-      }
-
-      let res;
-      if (isDate) {
-        const { deleteDateData } = require('../storage/deleteUtility');
-        res = await deleteDateData(resolvedUid, targetDate);
-      } else {
-        res = await deletePostData(target);
-      }
-
-      if (res.success) {
-        await Notifier.sendText(res.message);
-      } else {
-        await Notifier.sendText(`❌ 【定向物理删除失败】\n\n${res.message}`);
-      }
-    } catch (err: any) {
-      logger.error(`Error in bot delete command:`, err);
-      await Notifier.sendText(`❌ 定向物理删除发生错误: ${err.message || err}`);
-    } finally {
-      this.isCrawling = false;
+    (async () => {
       try {
-        await closeDb();
-      } catch { }
-    }
+        if (isDate) {
+          const displayName = this.getBloggerDisplayName(resolvedUid);
+          let startMsg = `🗑️ 【已启动定向日期物理清理任务】\n\n`;
+          startMsg += `👤 目标博主: ${displayName}\n`;
+          startMsg += `📅 目标日期: ${targetDate}\n`;
+          startMsg += `⚠️ 操作说明: 将彻底删除该日期的微博、评论、本地图片/视频等磁盘媒体文件，并同步更新 Markdown、JSON、CSV 及数据库。\n\n`;
+          startMsg += `⏳ 正在执行物理清除，完成后将推送清理明细报告...`;
+          await Notifier.sendText(startMsg);
+        } else {
+          let startMsg = `🗑️ 【已启动单条微博定向物理清理任务】\n\n`;
+          startMsg += `🆔 目标对象: ${target}\n`;
+          startMsg += `⚠️ 操作说明: 将彻底删除该微博的所有备份数据（包括关联本地多媒体资产），并同步剔除 Markdown、JSON、CSV 及数据库记录。\n\n`;
+          startMsg += `⏳ 正在执行物理清除，完成后将推送清理明细报告...`;
+          await Notifier.sendText(startMsg);
+        }
+
+        let res;
+        if (isDate) {
+          const { deleteDateData } = require('../storage/deleteUtility');
+          res = await deleteDateData(resolvedUid, targetDate);
+        } else {
+          res = await deletePostData(target);
+        }
+
+        if (res.success) {
+          await Notifier.sendText(res.message);
+        } else {
+          await Notifier.sendText(`❌ 【定向物理删除失败】\n\n${res.message}`);
+        }
+      } catch (err: any) {
+        logger.error(`Error in bot delete command:`, err);
+        await Notifier.sendText(`❌ 定向物理删除发生错误: ${err.message || err}`);
+      } finally {
+        try {
+          await closeDb();
+        } catch { }
+        this.isCrawling = false;
+      }
+    })();
   }
 
   /**
@@ -838,17 +875,16 @@ export class TelegramBot {
 
     this.schedulerTimer = setInterval(async () => {
       try {
-        const now = new Date();
-        // 计算北京时间 (UTC+8)
-        const utc = now.getTime() + (now.getTimezoneOffset() * 60000);
-        const beijingTime = new Date(utc + (3600000 * 8));
+        // 计算北京时间 (UTC+8)，使用 UTC getters 避免宿主机夏令时偏移
+        const beijingTime = new Date(Date.now() + 3600000 * 8);
 
-        const hour = beijingTime.getHours();
-        const minute = beijingTime.getMinutes();
-        const year = beijingTime.getFullYear();
-        const month = String(beijingTime.getMonth() + 1).padStart(2, '0');
-        const day = String(beijingTime.getDate()).padStart(2, '0');
+        const hour = beijingTime.getUTCHours();
+        const minute = beijingTime.getUTCMinutes();
+        const year = beijingTime.getUTCFullYear();
+        const month = String(beijingTime.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(beijingTime.getUTCDate()).padStart(2, '0');
         const todayDateStr = `${year}-${month}-${day}`;
+        const nowTotalMinutes = hour * 60 + minute;
 
         // 每天清理历史 registry 键防止内存泄露
         for (const key of runRegistry) {
@@ -859,8 +895,10 @@ export class TelegramBot {
 
         for (const pt of parsedTimes) {
           const registryKey = `${todayDateStr}_${pt.raw}`;
+          const targetTotalMinutes = pt.hour * 60 + pt.minute;
+          const diffMin = nowTotalMinutes - targetTotalMinutes;
 
-          if (hour === pt.hour && minute === pt.minute && !runRegistry.has(registryKey)) {
+          if (diffMin >= 0 && diffMin <= 2 && !runRegistry.has(registryKey)) {
             runRegistry.add(registryKey);
 
             if (this.isCrawling) {
@@ -888,6 +926,7 @@ export class TelegramBot {
               try {
                 await Notifier.sendText(`⏰ [定时任务触发] 达到北京时间 ${pt.raw}，开始执行自动增量同步...`);
                 const scraper = new WeiboScraper();
+                this.activeScraper = scraper;
                 const summary = await scraper.run('SCHEDULE');
                 await closeDb();
                 await Notifier.sendText(`⏰ [定时任务同步成功]\n\n${summary}`);
@@ -898,6 +937,7 @@ export class TelegramBot {
                 } catch { }
                 await Notifier.sendText(`❌ [定时任务同步失败]\n\n错误原因: ${err.message || err}`);
               } finally {
+                this.activeScraper = null;
                 this.isCrawling = false;
               }
             })();

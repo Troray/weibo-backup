@@ -15,54 +15,71 @@ function escapeCsvField(val: any): string {
   return str;
 }
 
-const csvPostIdsCache = new Map<string, Set<string>>();
-const csvCommentIdsCache = new Map<string, Set<string>>();
+interface CsvCacheEntry {
+  ids: Set<string>;
+  mtimeMs: number;
+  size: number;
+}
 
-function getCachedPostIds(csvPath: string): Set<string> {
-  let ids = csvPostIdsCache.get(csvPath);
-  if (!ids) {
-    ids = new Set<string>();
-    if (fs.existsSync(csvPath)) {
-      try {
-        const content = fs.readFileSync(csvPath, 'utf8');
-        const lines = content.split('\n');
-        for (let i = 1; i < lines.length; i++) {
-          const line = lines[i].trim();
-          if (!line) continue;
-          const commaIdx = line.indexOf(',');
-          const idCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
-          if (idCol) ids.add(idCol);
-        }
-      } catch {}
+const csvPostIdsCache = new Map<string, CsvCacheEntry>();
+const csvCommentIdsCache = new Map<string, CsvCacheEntry>();
+
+function getCachedIds(csvPath: string, cache: Map<string, CsvCacheEntry>): Set<string> {
+  if (!fs.existsSync(csvPath)) {
+    cache.delete(csvPath);
+    const empty = new Set<string>();
+    cache.set(csvPath, { ids: empty, mtimeMs: -1, size: -1 });
+    return empty;
+  }
+
+  const stat = fs.statSync(csvPath);
+  const existing = cache.get(csvPath);
+  if (existing && existing.mtimeMs === stat.mtimeMs && existing.size === stat.size) {
+    return existing.ids;
+  }
+
+  const ids = new Set<string>();
+  let readOk = false;
+  try {
+    const content = fs.readFileSync(csvPath, 'utf8');
+    const lines = content.split('\n');
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      const commaIdx = line.indexOf(',');
+      const firstCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
+      if (firstCol) ids.add(firstCol);
     }
-    csvPostIdsCache.set(csvPath, ids);
+    readOk = true;
+  } catch {}
+
+  if (readOk) {
+    cache.set(csvPath, { ids, mtimeMs: stat.mtimeMs, size: stat.size });
+  } else {
+    cache.delete(csvPath);
   }
   return ids;
 }
 
-function getCachedCommentIds(csvPath: string): Set<string> {
-  let ids = csvCommentIdsCache.get(csvPath);
-  if (!ids) {
-    ids = new Set<string>();
-    if (fs.existsSync(csvPath)) {
-      try {
-        const content = fs.readFileSync(csvPath, 'utf8');
-        const lines = content.split('\n');
-        for (let i = 1; i < lines.length; i++) {
-          const line = lines[i].trim();
-          if (!line) continue;
-          const commaIdx = line.indexOf(',');
-          const firstCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
-          if (firstCol) ids.add(firstCol);
-        }
-      } catch {}
-    }
-    csvCommentIdsCache.set(csvPath, ids);
-  }
-  return ids;
+function syncCacheStat(csvPath: string, cache: Map<string, CsvCacheEntry>, ids: Set<string>): void {
+  try {
+    const stat = fs.statSync(csvPath);
+    cache.set(csvPath, { ids, mtimeMs: stat.mtimeMs, size: stat.size });
+  } catch {}
 }
 
 const UTF8_BOM = '\uFEFF';
+
+function atomicWriteFileSync(filePath: string, data: string | Buffer): void {
+  const tempPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  try {
+    fs.writeFileSync(tempPath, data);
+    fs.renameSync(tempPath, filePath);
+  } catch (err) {
+    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+    throw err;
+  }
+}
 
 function ensureBom(filePath: string): void {
   try {
@@ -72,9 +89,13 @@ function ensureBom(filePath: string): void {
         return;
       }
       const bomBuffer = Buffer.from([0xef, 0xbb, 0xbf]);
-      fs.writeFileSync(filePath, Buffer.concat([bomBuffer, buf]));
+      atomicWriteFileSync(filePath, Buffer.concat([bomBuffer, buf]));
     }
   } catch {}
+}
+
+function stripNewlines(val: string | undefined | null): string {
+  return val ? val.replace(/\r?\n/g, ' ') : '';
 }
 
 export async function appendPostToCsv(post: ParsedPost, userDir: string, monthSubDir: string): Promise<void> {
@@ -84,17 +105,17 @@ export async function appendPostToCsv(post: ParsedPost, userDir: string, monthSu
   }
 
   const csvPath = path.join(dir, 'posts.csv');
-  const fileExists = fs.existsSync(csvPath);
+  const fileExists = fs.existsSync(csvPath) && fs.statSync(csvPath).size > 0;
 
   const row = {
     id: post.id,
     time: post.time,
-    content: post.content ? post.content.replace(/\r?\n/g, ' ') : '', // Strip internal newlines for easier CSV reading
+    content: stripNewlines(post.content),
     reposts_count: post.reposts_count,
     comments_count: post.comments_count,
     attitudes_count: post.attitudes_count,
-    device: post.device,
-    ip_location: post.ip_location,
+    device: stripNewlines(post.device),
+    ip_location: stripNewlines(post.ip_location),
     cdn_images: post.cdn_images.join(';'),
     local_images: post.local_images.join(';'),
     cdn_videos: post.cdn_videos.join(';'),
@@ -103,54 +124,62 @@ export async function appendPostToCsv(post: ParsedPost, userDir: string, monthSu
     local_livephotos: post.local_livephotos.join(';'),
     cdn_audios: (post.cdn_audios || []).join(';'),
     local_audios: (post.local_audios || []).join(';'),
-    audio_transcript: post.audio_transcript || '',
+    audio_transcript: stripNewlines(post.audio_transcript),
     is_retweet: post.is_retweet ? 1 : 0,
     retweeted_id: post.retweeted_id || '',
-    retweeted_user: post.retweeted_user || '',
-    retweeted_content: post.retweeted_content ? post.retweeted_content.replace(/\r?\n/g, ' ') : ''
+    retweeted_user: stripNewlines(post.retweeted_user),
+    retweeted_content: stripNewlines(post.retweeted_content)
   };
 
   const headers = Object.keys(row).join(',') + '\n';
   const rowStr = Object.values(row).map(escapeCsvField).join(',') + '\n';
+  const rowLine = rowStr.replace(/\r?\n$/, '');
 
-  const knownIds = getCachedPostIds(csvPath);
+  if (fileExists) {
+    ensureBom(csvPath);
+  }
+  const knownIds = getCachedIds(csvPath, csvPostIdsCache);
 
   // Upsert support: 仅当该微博已存在于 posts.csv 中时，才执行全量覆写更新；新微博直接走极速追加
   if (fileExists && knownIds.has(post.id)) {
-    try {
-      const content = fs.readFileSync(csvPath, 'utf8');
-      const lines = content.split('\n');
-      let header = lines[0];
-      if (!header.startsWith(UTF8_BOM)) {
-        header = UTF8_BOM + header;
-      }
-      const dataLines = lines.slice(1);
-      const updatedLines: string[] = [];
+    const content = fs.readFileSync(csvPath, 'utf8');
+    const lines = content.split('\n');
+    let header = lines[0];
+    if (!header.startsWith(UTF8_BOM)) {
+      header = UTF8_BOM + header;
+    }
+    const dataLines = lines.slice(1);
+    const updatedLines: string[] = [];
+    let replaced = false;
 
-      for (const line of dataLines) {
-        if (!line.trim()) continue;
-        const commaIdx = line.indexOf(',');
-        const idCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
-        if (idCol === post.id) {
-          updatedLines.push(rowStr.trim());
-        } else {
-          updatedLines.push(line);
-        }
+    for (const line of dataLines) {
+      if (!line.trim()) continue;
+      const commaIdx = line.indexOf(',');
+      const idCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
+      if (idCol === post.id) {
+        updatedLines.push(rowLine);
+        replaced = true;
+      } else {
+        updatedLines.push(line);
       }
+    }
 
-      fs.writeFileSync(csvPath, [header, ...updatedLines].join('\n') + '\n', 'utf8');
-      return;
-    } catch {}
+    if (!replaced) {
+      updatedLines.push(rowLine);
+    }
+
+    atomicWriteFileSync(csvPath, Buffer.from([header, ...updatedLines].join('\n') + '\n', 'utf8'));
+    syncCacheStat(csvPath, csvPostIdsCache, knownIds);
+    return;
   }
 
   // Ensure atomic file appending with UTF-8 BOM for Excel compatibility
   if (!fileExists) {
-    fs.writeFileSync(csvPath, UTF8_BOM + headers, 'utf8');
-  } else {
-    ensureBom(csvPath);
+    atomicWriteFileSync(csvPath, Buffer.from(UTF8_BOM + headers, 'utf8'));
   }
   fs.appendFileSync(csvPath, rowStr, 'utf8');
   knownIds.add(post.id);
+  syncCacheStat(csvPath, csvPostIdsCache, knownIds);
 }
 
 export async function appendCommentsToCsv(comments: ParsedComment[], userDir: string, monthSubDir: string): Promise<void> {
@@ -162,7 +191,7 @@ export async function appendCommentsToCsv(comments: ParsedComment[], userDir: st
   }
 
   const csvPath = path.join(dir, 'comments.csv');
-  const fileExists = fs.existsSync(csvPath);
+  const fileExists = fs.existsSync(csvPath) && fs.statSync(csvPath).size > 0;
 
   const sampleRow = {
     id: '',
@@ -179,37 +208,72 @@ export async function appendCommentsToCsv(comments: ParsedComment[], userDir: st
   };
   const headers = Object.keys(sampleRow).join(',') + '\n';
 
-  // Deduplication using memory-cached comment IDs
-  const existingCommentIds = getCachedCommentIds(csvPath);
-
-  if (!fileExists) {
-    fs.writeFileSync(csvPath, UTF8_BOM + headers, 'utf8');
-  } else {
+  if (fileExists) {
     ensureBom(csvPath);
   }
+  // Deduplication using memory-cached comment IDs
+  const existingCommentIds = getCachedIds(csvPath, csvCommentIdsCache);
 
-  let appendData = '';
-  for (const c of comments) {
-    if (existingCommentIds.has(c.id)) continue;
-    existingCommentIds.add(c.id);
+  if (!fileExists) {
+    atomicWriteFileSync(csvPath, Buffer.from(UTF8_BOM + headers, 'utf8'));
+  }
 
+  const formatCommentRow = (c: ParsedComment): string => {
     const row = {
       id: c.id,
       post_id: c.post_id,
       parent_id: c.parent_id || '',
       time: c.time,
-      content: c.content ? c.content.replace(/\r?\n/g, ' ') : '',
+      content: stripNewlines(c.content),
       user_id: c.user_id,
-      user_name: c.user_name,
-      ip_location: c.ip_location,
+      user_name: stripNewlines(c.user_name),
+      ip_location: stripNewlines(c.ip_location),
       like_count: c.like_count,
       cdn_image: c.cdn_image || '',
       local_image: c.local_image || ''
     };
-    appendData += Object.values(row).map(escapeCsvField).join(',') + '\n';
+    return Object.values(row).map(escapeCsvField).join(',');
+  };
+
+  let appendData = '';
+  const appendedIds: string[] = [];
+  const updatesById = new Map<string, string>();
+  for (const c of comments) {
+    if (existingCommentIds.has(c.id)) {
+      if (c.local_image) {
+        updatesById.set(c.id, formatCommentRow(c));
+      }
+      continue;
+    }
+    if (!appendedIds.includes(c.id)) {
+      appendedIds.push(c.id);
+      appendData += formatCommentRow(c) + '\n';
+    }
+  }
+
+  if (updatesById.size > 0 && fileExists) {
+    const content = fs.readFileSync(csvPath, 'utf8');
+    const lines = content.split('\n');
+    let header = lines[0];
+    if (!header.startsWith(UTF8_BOM)) {
+      header = UTF8_BOM + header;
+    }
+    const updatedLines: string[] = [];
+    for (const line of lines.slice(1)) {
+      if (!line.trim()) continue;
+      const commaIdx = line.indexOf(',');
+      const idCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
+      updatedLines.push(updatesById.get(idCol) ?? line);
+    }
+    atomicWriteFileSync(csvPath, Buffer.from([header, ...updatedLines].join('\n') + '\n', 'utf8'));
+    syncCacheStat(csvPath, csvCommentIdsCache, existingCommentIds);
   }
 
   if (appendData) {
     fs.appendFileSync(csvPath, appendData, 'utf8');
+    for (const id of appendedIds) {
+      existingCommentIds.add(id);
+    }
+    syncCacheStat(csvPath, csvCommentIdsCache, existingCommentIds);
   }
 }

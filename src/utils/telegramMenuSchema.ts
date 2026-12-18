@@ -568,6 +568,7 @@ export const ENV_FIELDS: EnvFieldSchema[] = [
     label: 'HTTP 网络代理',
     group: 'auth_hook',
     type: 'text',
+    sensitive: true,
     description: 'Telegram 机器人及通知请求的代理地址（如 http://127.0.0.1:7890），留空不使用代理。',
     allowClear: true,
     getValue: () => config.HTTP_PROXY || '',

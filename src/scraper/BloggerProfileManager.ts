@@ -129,6 +129,7 @@ export function parseEducation(edu: any): string {
       const val = edu[key];
       if (Array.isArray(val)) {
         for (const item of val) {
+          if (!item || typeof item !== 'object') continue;
           const parts = [item.school, item.department, item.time].filter(Boolean);
           if (parts.length > 0) list.push(parts.join(' '));
         }
@@ -486,6 +487,10 @@ export class BloggerProfileManager {
 
         if (isUnlogin && !isRetry && await sessionManager.renewViaSso()) {
           return fetchWithSso(targetUrl, label, true);
+        }
+        if (isUnlogin) {
+          logger.warn(`获取博主 (${uid}) 的 ${label} 返回未登录状态，放弃缓存。`);
+          return null;
         }
         return data;
       } catch (err: any) {

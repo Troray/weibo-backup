@@ -20,6 +20,8 @@ export class SessionManager {
   private isLoaded = false;
   private keepAliveTimer: NodeJS.Timeout | null = null;
   private ssoRenewPromise: Promise<boolean> | null = null;
+  private validatePromise: Promise<boolean> | null = null;
+  private sessionGeneration = 0;
 
   public static getInstance(): SessionManager {
     if (!SessionManager.instance) {
@@ -54,7 +56,8 @@ export class SessionManager {
         // Migrate v1 to v2
         logger.info('[Auth] 检测到旧版 (v1) 会话状态文件，正在自动迁移至 v2 格式...');
         let fileTime = Date.now();
-        try {
+        const gen = this.sessionGeneration;
+      try {
           const stats = fs.statSync(stateFilePath);
           fileTime = stats.mtimeMs || stats.birthtimeMs || Date.now();
         } catch {}
@@ -118,8 +121,9 @@ export class SessionManager {
         origins: []
       };
 
-      const tmpPath = `${stateFilePath}.tmp`;
+      const tmpPath = `${stateFilePath}.tmp.${process.pid}.${Date.now()}`;
       fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
+      const gen = this.sessionGeneration;
       try {
         fs.renameSync(tmpPath, stateFilePath);
       } catch {
@@ -220,6 +224,7 @@ export class SessionManager {
       const ssoUrl = `https://login.sina.com.cn/sso/login.php?entry=miniblog&gateway=1&useticket=1&service=miniblog&returntype=META&url=${encodeURIComponent('https://weibo.com/')}`;
       logger.info('[Auth] 正在尝试使用长效 SSO 凭证 (ALC/ALF) 无感续期 SUB 会话...');
 
+      const gen = this.sessionGeneration;
       try {
         let targetUrl = ssoUrl;
         let referer = 'https://weibo.com/';
@@ -307,6 +312,11 @@ export class SessionManager {
 
         if (!completed) {
           logger.warn('[Auth] SSO 无感续期重定向次数达到上限 (10 次)，流程可能未完整结束。');
+        }
+
+        if (gen !== this.sessionGeneration) {
+          logger.debug('[Auth] 会话在 SSO 续期期间已变更或登出，跳过状态写入。');
+          return false;
         }
 
         // Fallback parity sync in case any domain only received SUB on .sina.com.cn
@@ -427,6 +437,7 @@ export class SessionManager {
 
       // Secondary fallback check on s.weibo.com in case ajax/profile/detail is affected by transient WAF or network
       logger.warn(`[Auth] 主校验接口 (ajax/profile/detail) 返回异常 [${status || err.message}]，尝试备用校验 (s.weibo.com)...`);
+      const gen = this.sessionGeneration;
       try {
         const fallbackUrl = 'https://s.weibo.com/weibo?q=test';
         const fallbackRes = await axios({
@@ -494,8 +505,14 @@ export class SessionManager {
       return false;
     }
 
+    const gen = this.sessionGeneration;
     logger.info('[Auth] 正在向微博发送轻量心跳并校验会话有效性 (ajax/profile/detail)...');
     const isValid = await this.validate(true);
+
+    if (gen !== this.sessionGeneration) {
+      logger.debug('[Auth] 会话在心跳校验期间已变更或登出，跳过状态写入。');
+      return false;
+    }
 
     if (isValid) {
       this.metadata.lastRefreshAt = Date.now();
@@ -521,12 +538,14 @@ export class SessionManager {
     logger.info(`[Auth] 守护进程模式：已启动 Session Keep-Alive 周期续期定时器（间隔: ${Math.round(interval / 3600000)} 小时）`);
 
     this.keepAliveTimer = setInterval(async () => {
+      const gen = this.sessionGeneration;
       try {
         logger.info('[Auth] 定时触发 Session 自动续期任务...');
         const success = await this.refresh();
         if (!success) {
           logger.warn('[Auth] 定时自动续期检测到会话已失效，正在发送预警通知...');
-          try {
+          const gen = this.sessionGeneration;
+      try {
             await Notifier.sendText('⚠️ 【微博登录态失效预警】\n\n检测到当前微博登录会话已失效。请在 Telegram 发送 /login 重新扫码，避免影响后续夜间定时爬取任务。');
           } catch {}
         }
@@ -556,6 +575,7 @@ export class SessionManager {
    * Explicit logout: clears in-memory cookies and removes state.json safely.
    */
   public clear(stateFilePath: string = config.STATE_FILE): void {
+    this.sessionGeneration++;
     this.stopKeepAlive();
     this.jar.clear();
     this.metadata = {
@@ -565,6 +585,7 @@ export class SessionManager {
       lastCookieUpdateAt: 0
     };
     if (fs.existsSync(stateFilePath)) {
+      const gen = this.sessionGeneration;
       try {
         fs.unlinkSync(stateFilePath);
         logger.info(`[Auth] 本地会话状态文件 ${stateFilePath} 已安全清除。`);
@@ -586,9 +607,13 @@ export class SessionManager {
 
   public setCookies(cookies: WeiboCookie[]): void {
     this.ensureLoaded();
+    this.sessionGeneration++;
     this.jar.setCookies(cookies);
     this.metadata.lastCookieUpdateAt = Date.now();
     this.save();
+    if (config.DAEMON_MODE && config.WEIBO_SESSION_REFRESH_ENABLED && !this.keepAliveTimer) {
+      this.startKeepAlive();
+    }
   }
 
   public updateMetadata(partial: Partial<SessionMetadata>): void {

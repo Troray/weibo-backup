@@ -217,24 +217,29 @@ export class MediaDownloader {
     monthSubDir: string
   ): Promise<Map<string, string>> {
     const tasks: DownloadTask[] = [];
-    const commentIdToDestMap = new Map<string, string>();
+    const destToCommentIds = new Map<string, string[]>();
 
     // Form folder
     const commentImgDir = path.join(userDir, monthSubDir, 'comment_img');
 
-    // Queue comment images
+    // Queue comment images (deduplicated by destPath to avoid concurrent writes to the same file)
     if (config.DOWNLOAD_COMMENT_MEDIA) {
       for (const comment of comments) {
         if (comment.cdn_image) {
           const filename = this.getFilenameFromUrl(comment.cdn_image, '.jpg');
           const destPath = path.join(commentImgDir, filename);
-          tasks.push({
-            url: comment.cdn_image,
-            destPath,
-            postId: comment.post_id,
-            mediaType: 'image'
-          });
-          commentIdToDestMap.set(comment.id, destPath);
+          let idList = destToCommentIds.get(destPath);
+          if (!idList) {
+            idList = [];
+            destToCommentIds.set(destPath, idList);
+            tasks.push({
+              url: comment.cdn_image,
+              destPath,
+              postId: comment.post_id,
+              mediaType: 'image'
+            });
+          }
+          idList.push(comment.id);
         }
       }
     }
@@ -251,19 +256,20 @@ export class MediaDownloader {
 
     // Run parallel downloads
     await this.runWithLimit(this.limit, tasks, async (task) => {
-      // Relative path to store in DB / metadata
-      const relativePath = path.join(monthSubDir, 'comment_img', path.basename(task.destPath)).replace(/\\/g, '/');
-      const success = await this.downloadWithRetry(task.url, task.destPath);
-      if (success) {
-        // Find which comment this task belongs to
-        for (const [commentId, dest] of commentIdToDestMap.entries()) {
-          if (dest === task.destPath) {
+      try {
+        // Relative path to store in DB / metadata
+        const relativePath = path.join(monthSubDir, 'comment_img', path.basename(task.destPath)).replace(/\\/g, '/');
+        const success = await this.downloadWithRetry(task.url, task.destPath);
+        if (success) {
+          const commentIds = destToCommentIds.get(task.destPath) || [];
+          for (const commentId of commentIds) {
             commentIdToRelativePathMap.set(commentId, relativePath);
           }
         }
+      } finally {
+        this.completedTasks++;
+        this.updateProgress();
       }
-      this.completedTasks++;
-      this.updateProgress();
     });
 
     if (this.completedTasks >= this.totalTasks) {
@@ -302,7 +308,7 @@ export class MediaDownloader {
       }
     }
 
-    const tempPath = `${destPath}.tmp.${Date.now()}`;
+    const tempPath = `${destPath}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const response = await fetch(url, {
@@ -314,6 +320,7 @@ export class MediaDownloader {
         });
 
         if (!response.ok) {
+          await response.body?.cancel().catch(() => {});
           throw new Error(`Server returned HTTP ${response.status} ${response.statusText}`);
         }
 
@@ -328,12 +335,9 @@ export class MediaDownloader {
         fs.renameSync(tempPath, destPath);
         return true;
       } catch (err: any) {
-        // Clean up partial corrupt temp file immediately on failure
+        // Clean up partial corrupt temp file immediately on failure (never unlink existing valid destPath)
         if (fs.existsSync(tempPath)) {
           try { fs.unlinkSync(tempPath); } catch {}
-        }
-        if (fs.existsSync(destPath)) {
-          try { fs.unlinkSync(destPath); } catch {}
         }
 
         const waitTime = 1000 * Math.pow(2, attempt);
@@ -380,13 +384,17 @@ export class MediaDownloader {
       }
 
       const parsed = new URL(urlStr);
-      let filename = path.basename(parsed.pathname);
+      let rawPathname = parsed.pathname;
+      try {
+        rawPathname = decodeURIComponent(rawPathname);
+      } catch {}
+      let filename = path.basename(rawPathname).replace(/[\\/:*?"<>|]/g, '_');
       if (filename.includes('?')) {
         filename = filename.split('?')[0];
       }
-      try {
-        filename = decodeURIComponent(filename);
-      } catch {}
+      if (filename === '.' || filename === '..') {
+        filename = '';
+      }
 
       if (!filename) {
         const hash = crypto.createHash('md5').update(urlStr).digest('hex').substring(0, 10);

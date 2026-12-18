@@ -167,7 +167,7 @@ function cleanEmptyDir(dirPath: string): void {
  * Clean empty media folders and month folders
  */
 function cleanEmptyDirs(userDir?: string | null, monthDir?: string | null): void {
-  const subdirs = ['img', 'comment_img', 'video', 'livephoto', 'json'];
+  const subdirs = ['img', 'comment_img', 'video', 'livephoto', 'audio', 'json'];
   if (monthDir && fs.existsSync(monthDir)) {
     for (const sub of subdirs) {
       cleanEmptyDir(path.join(monthDir, sub));
@@ -680,16 +680,8 @@ export async function deleteDateData(uid: string, rawDateStr: string): Promise<{
       }
     }
 
-    // Direct check for targeted date's Markdown file
-    if (!screenName) {
-      for (const folder of folders) {
-        const targetMdPath = path.join(config.OUTPUT_DIR, folder, monthSubDir, `${dateStr}.md`);
-        if (fs.existsSync(targetMdPath)) {
-          screenName = folder;
-          break;
-        }
-      }
-    }
+    // Note: Do not guess screenName by checking ${dateStr}.md without verifying uid,
+    // as that could delete an unrelated blogger's data. Fall through to JSON uid verification.
 
     if (!screenName) {
       for (const folder of folders) {
@@ -802,7 +794,7 @@ export async function deleteDateData(uid: string, rawDateStr: string): Promise<{
         const line = lines[i].trim();
         if (!line) continue;
         const cols = parseCsvLine(line);
-        if (postIds.has(cols[1]) || cols[3]?.startsWith(dateStr)) {
+        if (postIds.has(cols[1])) {
           if (cols[9]) mediaFilesToDelete.add(cols[9]); // cdn_image
           if (cols[10]) mediaFilesToDelete.add(cols[10]); // local_image
         }
@@ -914,8 +906,8 @@ export async function deleteDateData(uid: string, rawDateStr: string): Promise<{
       for (const line of dataLines) {
         if (!line.trim()) continue;
         const columns = parseCsvLine(line);
-        // Column 1 is post_id, column 3 is time
-        if (!postIds.has(columns[1]) && !columns[3]?.startsWith(dateStr)) {
+        // Column 1 is post_id
+        if (!postIds.has(columns[1])) {
           remainingLines.push(line);
         }
       }

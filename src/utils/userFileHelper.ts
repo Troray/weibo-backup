@@ -380,7 +380,7 @@ export function writeUsers(entries: UserEntry[]): void {
       return parts.join(' | ');
     });
     
-    const tmpPath = `${filePath}.tmp`;
+    const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
     fs.writeFileSync(tmpPath, lines.join('\n'), 'utf8');
     try {
       fs.renameSync(tmpPath, filePath);

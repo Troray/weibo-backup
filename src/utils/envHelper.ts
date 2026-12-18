@@ -116,10 +116,13 @@ export function writeEnv(key: string, value: string): void {
     
     // Also hot-reload into process.env and in-memory config
     process.env[cleanKey] = cleanValue;
-    process.env[`WEIBO_${cleanKey}`] = cleanValue; // keep legacy in-sync
+    if (!cleanKey.startsWith('WEIBO_')) {
+      process.env[`WEIBO_${cleanKey}`] = cleanValue; // keep legacy in-sync
+    }
     updateConfigInMemory(cleanKey, cleanValue);
-    
-    logger.info(`Updated .env variable ${cleanKey} to ${cleanValue} and hot-reloaded.`);
+
+    const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(cleanKey);
+    logger.info(`Updated .env variable ${cleanKey} to ${isSensitive ? '******' : cleanValue} and hot-reloaded.`);
   } catch (err) {
     logger.error(`Failed to write env variable ${key}`, err);
   }
@@ -149,6 +152,7 @@ function updateConfigInMemory(key: string, value: string): void {
     const match = val.trim().match(/^(\d+(?:\.\d+)?)\s*(h|m|s|ms)?$/i);
     if (match) {
       const num = parseFloat(match[1]);
+      if (num <= 0) return defaultMs;
       const unit = (match[2] || 'ms').toLowerCase();
       if (unit === 'h') return Math.floor(num * 3600 * 1000);
       if (unit === 'm') return Math.floor(num * 60 * 1000);
@@ -165,9 +169,13 @@ function updateConfigInMemory(key: string, value: string): void {
     case 'USER_ID_LIST': conf.USER_ID_LIST = value; break;
     case 'START_DATE': conf.START_DATE = value || null; break;
     case 'END_DATE': conf.END_DATE = value || null; break;
-    case 'DATE_ORDER': conf.DATE_ORDER = value; break;
-    case 'LOGIN_MODE': conf.LOGIN_MODE = value; break;
-    case 'STATE_FILE': conf.STATE_FILE = value; break;
+    case 'DATE_ORDER': conf.DATE_ORDER = value.trim().toLowerCase() === 'desc' ? 'desc' : 'asc'; break;
+    case 'LOGIN_MODE': {
+      const lm = value.trim().toUpperCase();
+      conf.LOGIN_MODE = ['TERMINAL_QR', 'BOT_NOTIFY', 'LOCAL_SYNC'].includes(lm) ? lm : 'TERMINAL_QR';
+      break;
+    }
+    case 'STATE_FILE': conf.STATE_FILE = value || path.join(process.cwd(), 'state.json'); break;
     case 'WEIBO_SESSION_REFRESH_ENABLED':
     case 'SESSION_REFRESH_ENABLED':
       conf.WEIBO_SESSION_REFRESH_ENABLED = parseBool(value);
@@ -190,12 +198,12 @@ function updateConfigInMemory(key: string, value: string): void {
     case 'HTTP_PROXY':
       conf.HTTP_PROXY = value || undefined;
       try {
-        const { ProxyAgent, setGlobalDispatcher } = require('undici');
+        const { Agent, ProxyAgent, setGlobalDispatcher } = require('undici');
         if (conf.HTTP_PROXY) {
           const dispatcher = new ProxyAgent(conf.HTTP_PROXY);
           setGlobalDispatcher(dispatcher);
         } else {
-          setGlobalDispatcher(undefined as any);
+          setGlobalDispatcher(new Agent());
         }
       } catch (err) {
         logger.error('Failed to update global fetch proxy dispatcher', err);
@@ -249,7 +257,11 @@ function updateConfigInMemory(key: string, value: string): void {
     case 'DB_SSL_REJECT_UNAUTHORIZED': conf.DB_SSL_REJECT_UNAUTHORIZED = parseBool(value); break;
 
     case 'POST_SCRIPT_COMMAND': conf.POST_SCRIPT_COMMAND = value || undefined; break;
-    case 'POST_SCRIPT_TRIGGER': conf.POST_SCRIPT_TRIGGER = value || 'has_new_data'; break;
+    case 'POST_SCRIPT_TRIGGER': {
+      const trig = (value || 'has_new_data').toLowerCase().trim();
+      conf.POST_SCRIPT_TRIGGER = ['has_new_data', 'success', 'always', 'failure'].includes(trig) ? trig : 'has_new_data';
+      break;
+    }
     case 'POST_SCRIPT_WAIT': conf.POST_SCRIPT_WAIT = parseBool(value); break;
     case 'POST_SCRIPT_TIMEOUT':
       conf.POST_SCRIPT_TIMEOUT = parseDuration(value, 10 * 60 * 1000);

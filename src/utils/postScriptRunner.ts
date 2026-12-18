@@ -367,6 +367,14 @@ export async function executePostScript(context: HookContext): Promise<HookExecu
     LC_ALL: 'zh_CN.UTF-8'
   };
 
+  // 剥离敏感凭证，防止后置脚本意外读取 Bot Token 或数据库密码
+  delete childEnv.TELEGRAM_BOT_TOKEN;
+  delete childEnv.WEIBO_TELEGRAM_BOT_TOKEN;
+  delete childEnv.DB_URI;
+  delete childEnv.WEIBO_DB_URI;
+  delete childEnv.DB_PASSWORD;
+  delete childEnv.WEIBO_DB_PASSWORD;
+
   // 网络代理隔离：默认不继承爬虫的代理，防止国内网盘/局域网 NAS 连接超时
   if (!config.POST_SCRIPT_INHERIT_PROXY) {
     delete childEnv.HTTP_PROXY;
@@ -382,6 +390,7 @@ export async function executePostScript(context: HookContext): Promise<HookExecu
 
   const startTime = Date.now();
   isHookRunning = true;
+  let keepLockForAsyncChild = false;
 
   try {
     if (!isWait) {
@@ -393,6 +402,17 @@ export async function executePostScript(context: HookContext): Promise<HookExecu
         detached: true,
         stdio: 'ignore'
       });
+      activeChildProcess = child;
+      keepLockForAsyncChild = true;
+      const cleanupAsync = () => {
+        isHookRunning = false;
+        activeChildProcess = null;
+        if (fs.existsSync(resultFilePath)) {
+          try { fs.unlinkSync(resultFilePath); } catch {}
+        }
+      };
+      child.once('exit', cleanupAsync);
+      child.once('error', cleanupAsync);
       child.unref();
 
       return {
@@ -429,15 +449,26 @@ export async function executePostScript(context: HookContext): Promise<HookExecu
 
       activeChildProcess = child;
 
+      const MAX_BUFFER_BYTES = 1024 * 1024;
       const stdoutChunks: Buffer[] = [];
       const stderrChunks: Buffer[] = [];
+      let stdoutBytes = 0;
+      let stderrBytes = 0;
 
       child.stdout?.on('data', (chunk) => {
-        stdoutChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (stdoutBytes < MAX_BUFFER_BYTES) {
+          stdoutChunks.push(buf);
+          stdoutBytes += buf.length;
+        }
       });
 
       child.stderr?.on('data', (chunk) => {
-        stderrChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (stderrBytes < MAX_BUFFER_BYTES) {
+          stderrChunks.push(buf);
+          stderrBytes += buf.length;
+        }
       });
 
       let isTimedOut = false;
@@ -603,14 +634,16 @@ export async function executePostScript(context: HookContext): Promise<HookExecu
 
     return result;
   } finally {
-    isHookRunning = false;
-    activeChildProcess = null;
+    if (!keepLockForAsyncChild) {
+      isHookRunning = false;
+      activeChildProcess = null;
 
-    // 强一致清理：物理删除临时结果 JSON 文件，确保零残留
-    if (fs.existsSync(resultFilePath)) {
-      try {
-        fs.unlinkSync(resultFilePath);
-      } catch {}
+      // 强一致清理：物理删除临时结果 JSON 文件，确保零残留
+      if (fs.existsSync(resultFilePath)) {
+        try {
+          fs.unlinkSync(resultFilePath);
+        } catch {}
+      }
     }
   }
 }

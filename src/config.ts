@@ -204,7 +204,7 @@ export const config: ScraperConfig = {
     return raw.toLowerCase() === 'true' || raw === '1';
   })(),
   DB_SSL_CA: getEnvStr('DB_SSL_CA') || undefined,
-  DB_SSL_REJECT_UNAUTHORIZED: getEnvBool('DB_SSL_REJECT_UNAUTHORIZED', false),
+  DB_SSL_REJECT_UNAUTHORIZED: getEnvBool('DB_SSL_REJECT_UNAUTHORIZED', true),
   
   POST_SCRIPT_COMMAND: getEnvStr('POST_SCRIPT_COMMAND') || undefined,
   POST_SCRIPT_TRIGGER: (() => {

@@ -78,6 +78,9 @@ export class QRLogin {
         }
       }
 
+      if (redirectsCount >= maxRedirects) {
+        throw new Error(`Exceeded maximum redirects (${maxRedirects})`);
+      }
       return response!;
     };
 
@@ -88,11 +91,13 @@ export class QRLogin {
         responseType: 'text'
       });
 
-      const jsonMatch = qrRes.data.match(/\(([^)]+)\)/);
-      if (!jsonMatch) {
+      const qrTextRaw = typeof qrRes.data === 'string' ? qrRes.data : '';
+      const qrOpenParen = qrTextRaw.indexOf('(');
+      const qrCloseParen = qrTextRaw.lastIndexOf(')');
+      if (qrOpenParen === -1 || qrCloseParen <= qrOpenParen) {
         throw new Error(`获取二维码返回格式异常: ${qrRes.data}`);
       }
-      const qrData = JSON.parse(jsonMatch[1]);
+      const qrData = JSON.parse(qrTextRaw.slice(qrOpenParen + 1, qrCloseParen));
       if (qrData.retcode !== 20000000) {
         throw new Error(`获取二维码失败: ${JSON.stringify(qrData)}`);
       }
@@ -118,7 +123,7 @@ export class QRLogin {
         const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
         if (decoded) {
           qrText = decoded.data;
-          logger.info(`[QRLogin] 成功解析二维码内容 payload: ${qrText}`);
+          logger.debug(`[QRLogin] 成功解析二维码内容 payload (${qrText.length} chars)`);
         } else {
           logger.warn('[QRLogin] jsQR 未能在下载的图片中识别出有效的二维码。');
         }
@@ -161,18 +166,31 @@ export class QRLogin {
 
       while (Date.now() - pollStartTime < timeoutMs) {
         const checkUrl = `https://login.sina.com.cn/sso/qrcode/check?entry=miniblog&qrid=${qrid}&callback=STK_${Date.now()}`;
-        const checkRes = await request(checkUrl, {
-          responseType: 'text'
-        });
-
-        const jsonMatch = checkRes.data.match(/\(([^)]+)\)/);
-        if (!jsonMatch) {
-          logger.error(`[QRLogin] 轮询返回格式异常: ${checkRes.data}`);
+        let checkRes: any;
+        try {
+          checkRes = await request(checkUrl, {
+            responseType: 'text'
+          });
+        } catch (pollErr: any) {
+          logger.warn(`[QRLogin] 扫码状态轮询请求异常，将自动重试: ${pollErr.message}`);
           await new Promise(resolve => setTimeout(resolve, 2000));
           continue;
         }
 
-        const checkData = JSON.parse(jsonMatch[1]);
+        let checkData: any;
+        try {
+          const text = typeof checkRes.data === 'string' ? checkRes.data : '';
+          const openParen = text.indexOf('(');
+          const closeParen = text.lastIndexOf(')');
+          if (openParen === -1 || closeParen <= openParen) {
+            throw new Error(`Unexpected JSONP format`);
+          }
+          checkData = JSON.parse(text.slice(openParen + 1, closeParen));
+        } catch (parseErr: any) {
+          logger.error(`[QRLogin] 轮询返回解析异常: ${parseErr.message}`);
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          continue;
+        }
         const retcode = checkData.retcode;
 
         if (retcode === 20000000) {

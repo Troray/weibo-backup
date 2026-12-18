@@ -235,11 +235,11 @@ export class TelegramMenuHandler {
     if (field.sensitive) {
       return raw ? '已配置 (******)' : '未配置';
     }
-    if (field.type === 'boolean') {
-      return raw === 'true' ? '✅ 开启' : '❌ 关闭';
-    }
     if (field.formatValue) {
       return field.formatValue(raw);
+    }
+    if (field.type === 'boolean') {
+      return raw === 'true' ? '✅ 开启' : '❌ 关闭';
     }
     return raw || '未设置';
   }

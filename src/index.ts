@@ -45,14 +45,18 @@ async function start() {
       process.exit(130);
     }
 
-    if (activeScraper && !activeScraper.isAborting()) {
+    const hasBotScraper = TelegramBot.hasActiveScraper();
+    if ((activeScraper && !activeScraper.isAborting()) || hasBotScraper) {
       isShuttingDown = true;
       logger.warn(`⚠️ 收到 ${signal} (Ctrl+C) 信号。正在安全收尾当前抓取任务并将已获取内容保存到本地，请稍候...（如需强制立即退出请再次按 Ctrl+C）`);
-      activeScraper.requestAbort();
+      if (activeScraper && !activeScraper.isAborting()) {
+        activeScraper.requestAbort();
+      }
+      TelegramBot.requestAbort();
 
       // 周期检测 activeScraper 是否已完成收尾
       const checkInterval = setInterval(async () => {
-        if (!activeScraper) {
+        if (!activeScraper && !TelegramBot.hasActiveScraper()) {
           clearInterval(checkInterval);
           logger.info('已成功完成当前内容保存，正在结束进程。');
           try {
@@ -174,36 +178,40 @@ async function start() {
     activeScraper = scraper;
     let res;
 
-    if (isDate) {
-      const uid = getOrResolveUid();
-      const displayName = getBloggerDisplayName(uid);
-      logger.info(`CLI：开始针对 ${displayName} 在日期 "${target}" 的定向爬取`);
+    try {
+      if (isDate) {
+        const uid = getOrResolveUid();
+        const displayName = getBloggerDisplayName(uid);
+        logger.info(`CLI：开始针对 ${displayName} 在日期 "${target}" 的定向爬取`);
 
-      let startMsg = `🚀 【CLI 已启动定向日期爬取】\n\n`;
-      startMsg += `👤 目标博主: ${displayName}\n`;
-      startMsg += `📅 目标日期: ${target}\n`;
-      startMsg += `⚙️ 运行策略:\n`;
-      startMsg += `  • 博文过滤: ${config.ONLY_ORIGINAL ? '仅原创博文' : '全量 (原创 + 转发)'}\n`;
-      startMsg += `  • 评论抓取: ${config.SCRAPE_COMMENTS ? `已开启 (最大上限: ${config.MAX_COMMENTS_PER_POST} 条/篇)` : '已关闭'}\n`;
-      startMsg += `  • 媒体下载: ${getMediaDownloadSummary()}\n`;
-      startMsg += `  • 存储格式: ${config.SAVE_TYPES.join(', ')} | 数据库: ${config.DB_TYPE || '未开启'}\n\n`;
-      startMsg += `⏳ 任务正在执行中，完成后将推送数据报告...`;
-      await Notifier.sendText(startMsg);
+        let startMsg = `🚀 【CLI 已启动定向日期爬取】\n\n`;
+        startMsg += `👤 目标博主: ${displayName}\n`;
+        startMsg += `📅 目标日期: ${target}\n`;
+        startMsg += `⚙️ 运行策略:\n`;
+        startMsg += `  • 博文过滤: ${config.ONLY_ORIGINAL ? '仅原创博文' : '全量 (原创 + 转发)'}\n`;
+        startMsg += `  • 评论抓取: ${config.SCRAPE_COMMENTS ? `已开启 (最大上限: ${config.MAX_COMMENTS_PER_POST} 条/篇)` : '已关闭'}\n`;
+        startMsg += `  • 媒体下载: ${getMediaDownloadSummary()}\n`;
+        startMsg += `  • 存储格式: ${config.SAVE_TYPES.join(', ')} | 数据库: ${config.DB_TYPE || '未开启'}\n\n`;
+        startMsg += `⏳ 任务正在执行中，完成后将推送数据报告...`;
+        await Notifier.sendText(startMsg);
 
-      res = await scraper.crawlDateForUser(uid, target, 'CLI');
-    } else {
-      logger.info(`CLI：开始针对微博 "${target}" 的定向单条爬取`);
+        res = await scraper.crawlDateForUser(uid, target, 'CLI');
+      } else {
+        logger.info(`CLI：开始针对微博 "${target}" 的定向单条爬取`);
 
-      let startMsg = `🚀 【CLI 已启动单条微博定向爬取】\n\n`;
-      startMsg += `🆔 目标对象: ${target}\n`;
-      startMsg += `⚙️ 运行策略:\n`;
-      startMsg += `  • 评论抓取: ${config.SCRAPE_COMMENTS ? `已开启 (最大上限: ${config.MAX_COMMENTS_PER_POST} 条)` : '已关闭'}\n`;
-      startMsg += `  • 媒体下载: ${getMediaDownloadSummary()}\n`;
-      startMsg += `  • 存储格式: ${config.SAVE_TYPES.join(', ')} | 数据库: ${config.DB_TYPE || '未开启'}\n\n`;
-      startMsg += `⏳ 任务正在执行中，完成后将推送数据报告...`;
-      await Notifier.sendText(startMsg);
+        let startMsg = `🚀 【CLI 已启动单条微博定向爬取】\n\n`;
+        startMsg += `🆔 目标对象: ${target}\n`;
+        startMsg += `⚙️ 运行策略:\n`;
+        startMsg += `  • 评论抓取: ${config.SCRAPE_COMMENTS ? `已开启 (最大上限: ${config.MAX_COMMENTS_PER_POST} 条)` : '已关闭'}\n`;
+        startMsg += `  • 媒体下载: ${getMediaDownloadSummary()}\n`;
+        startMsg += `  • 存储格式: ${config.SAVE_TYPES.join(', ')} | 数据库: ${config.DB_TYPE || '未开启'}\n\n`;
+        startMsg += `⏳ 任务正在执行中，完成后将推送数据报告...`;
+        await Notifier.sendText(startMsg);
 
-      res = await scraper.crawlSinglePost(target, 'CLI');
+        res = await scraper.crawlSinglePost(target, 'CLI');
+      }
+    } finally {
+      activeScraper = null;
     }
 
     if (res.success) {
@@ -336,6 +344,8 @@ async function runSingleScrape() {
     } catch { }
     await Notifier.sendText(`❌ 【微博爬虫运行失败】\n\n错误信息: ${error.message || error}`);
     process.exit(1);
+  } finally {
+    activeScraper = null;
   }
 }
 
