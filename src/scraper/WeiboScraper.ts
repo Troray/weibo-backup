@@ -60,6 +60,22 @@ function getDateRange(startDate: string, endDate: string, order: 'asc' | 'desc')
   return days;
 }
 
+function getNextDateStr(dateStr: string): string {
+  const ts = Date.parse(`${dateStr}T00:00:00+08:00`);
+  if (isNaN(ts)) return dateStr;
+  return getBeijingDateParts(ts + 24 * 3600 * 1000).dateStr;
+}
+
+/**
+ * Build s.weibo.com search URL for a full 24-hour Beijing-time day.
+ * Weibo's `custom:YYYY-MM-DD:YYYY-MM-DD` (without hour) defaults to 00:00..23:00 and drops 23:00-23:59 posts,
+ * so we explicitly use `YYYY-MM-DD-0:NEXT_DAY-0` to cover the entire day including 23:00+.
+ */
+function buildSearchPageUrl(uid: string, dayStr: string, page: number): string {
+  const nextDayStr = getNextDateStr(dayStr);
+  return `https://s.weibo.com/weibo?q=uid:${uid}&typeall=1&suball=1&timescope=custom:${dayStr}-0:${nextDayStr}-0&page=${page}`;
+}
+
 interface CrawlRequest {
   url: string;
   userData: {
@@ -415,7 +431,7 @@ export class WeiboScraper {
           logger.info(`博主 ${bloggerName} (${uid}) 的日期区间模式: ${startDateStr} → ${effectiveEndDate} (${config.DATE_ORDER})，共计 ${days.length} 天进行抓取`);
 
           for (const dayStr of days) {
-            const searchUrl = `https://s.weibo.com/weibo?q=uid:${uid}&typeall=1&suball=1&timescope=custom:${dayStr}:${dayStr}&page=1`;
+            const searchUrl = buildSearchPageUrl(uid, dayStr, 1);
             this.requestQueue.push({
               url: searchUrl,
               userData: { label: 'SEARCH_PAGE', uid, page: 1, cursor, effectiveEndDate, dayDate: dayStr, actualStartDate: startDateStr }
@@ -949,7 +965,13 @@ export class WeiboScraper {
           }
         }
 
-        // Verify date ranges
+        // Verify date ranges (both overall range and the specific search day)
+        const dayStartMs = new Date(`${currentDay}T00:00:00+08:00`).getTime();
+        const nextDayStartMs = dayStartMs + 24 * 3600 * 1000;
+        if (!isNaN(dayStartMs) && (postTime < dayStartMs || postTime >= nextDayStartMs)) {
+          logger.info(`微博 ${parsedPost.id} 的发布时间 (${parsedPost.time}) 不在当前抓取日期 ${currentDay} 范围内。跳过此条。`);
+          continue;
+        }
         const targetStartDate = actualStartDate || config.START_DATE;
         if (targetStartDate) {
           const overallEndDate = effectiveEndDate || config.END_DATE || getTodayString();
@@ -1011,7 +1033,7 @@ export class WeiboScraper {
     // Check if there is a next page
     if (hasNextPage) {
       const nextPageNum = currentPageNum + 1;
-      const nextUrl = `https://s.weibo.com/weibo?q=uid:${uid}&typeall=1&suball=1&timescope=custom:${currentDay}:${currentDay}&page=${nextPageNum}`;
+      const nextUrl = buildSearchPageUrl(uid, currentDay, nextPageNum);
 
       this.requestQueue.unshift({
         url: nextUrl,
@@ -1739,7 +1761,7 @@ export class WeiboScraper {
     let bloggerName = knownName || uid;
     let displayName = bloggerName === uid ? uid : `${bloggerName} (${uid})`;
 
-    const searchUrl = `https://s.weibo.com/weibo?q=uid:${uid}&typeall=1&suball=1&timescope=custom:${dateStr}:${dateStr}&page=1`;
+    const searchUrl = buildSearchPageUrl(uid, dateStr, 1);
     
     try {
       // Ensure session is active before fetching blogger profile
