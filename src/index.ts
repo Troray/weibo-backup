@@ -21,7 +21,14 @@ async function start() {
   const args = process.argv;
   const isCrawlArg = args.some(arg => arg === '-c' || arg === '--crawl-post');
   const isDeleteArg = args.some(arg => arg === '-d' || arg === '--delete-post');
-  const modeLabel = isCrawlArg ? '命令行定向爬取' : isDeleteArg ? '命令行定向删除' : (config.DAEMON_MODE ? '守护进程' : '单次抓取');
+  const isUpdateCommentsArg = args.some(arg => arg === '--update-comments' || arg === '-uc');
+  const modeLabel = isUpdateCommentsArg
+    ? '命令行评论区回访更新'
+    : isCrawlArg
+      ? '命令行定向爬取'
+      : isDeleteArg
+        ? '命令行定向删除'
+        : (config.DAEMON_MODE ? '守护进程' : '单次抓取');
 
   logger.info(`正在初始化微博爬虫系统... [模式: ${modeLabel}]`);
 
@@ -29,7 +36,12 @@ async function start() {
   if (config.HTTP_PROXY) {
     try {
       const { ProxyAgent, setGlobalDispatcher } = require('undici');
-      logger.info(`已设置全局 HTTP 代理为: ${config.HTTP_PROXY}`);
+      let safeProxy = '已配置';
+      try {
+        const pu = new URL(config.HTTP_PROXY);
+        safeProxy = `${pu.protocol}//${pu.host}`;
+      } catch {}
+      logger.info(`已设置全局 HTTP 代理为: ${safeProxy}`);
       const dispatcher = new ProxyAgent(config.HTTP_PROXY);
       setGlobalDispatcher(dispatcher);
     } catch (err) {
@@ -107,6 +119,7 @@ async function start() {
   node dist/index.js -c <日期/微博ID>   定向爬取指定日期或单条微博 (配合 -u 指定博主)
   node dist/index.js -d <日期/微博ID>   定向删除指定日期或单条微博的备份 (配合 -u 指定博主)
   node dist/index.js -p [UID]         定向获取/更新博主详细资料 (配合 -u 或直接指定 UID)
+  node dist/index.js --update-comments [微博ID/链接] 单独回访更新旧微博评论区 (支持 --days/--mode/--force/-u)
 
 选项:
   -s, --sync-cookie  一键从本机浏览器导入长期登录会话凭据至 state.json (支持直接指定 UID 或浏览器)
@@ -114,7 +127,12 @@ async function start() {
   -c, --crawl-post   定向爬取。值可以是 YYYY-MM-DD 格式日期，或微博链接/MID/BID
   -d, --delete-post  定向物理删除备份。值可以是 YYYY-MM-DD 格式日期，或微博链接/MID/BID
   -p, --profile      定向获取/更新博主详细资料 (配合 -u 或直接指定 UID)
-  -u, --uid          指定博主的微博 UID (用于多博主配置时限定 -c/-d/-p 操作的目标博主)
+  --update-comments  单独回访更新已有微博的评论区（不重下正文媒体，保留历史评论）
+  --days <N>         配合 --update-comments 指定回访天数 N（默认读取 COMMENT_UPDATE_LOOKBACK_DAYS）
+  --lookback-mode <模式> 配合 --update-comments 指定日期窗口: range (包含过去 N 天至今天) | exact_day (仅正好 N 天前那一天)
+  --mode <模式>      配合 --update-comments 指定策略: incremental (早停增量) | merge (全量合并)
+  --force            配合 --update-comments 强制抓取评论（跳过评论数无增长和冷却检查）
+  -u, --uid          指定博主的微博 UID (用于多博主配置时限定 -c/-d/-p/--update-comments 操作的目标博主)
   -h, --help         显示此帮助信息
 `);
     process.exit(0);
@@ -147,8 +165,25 @@ async function start() {
   const crawlIdx = args.findIndex(arg => arg === '-c' || arg === '--crawl-post');
   const deleteIdx = args.findIndex(arg => arg === '-d' || arg === '--delete-post');
   const uidIdx = args.findIndex(arg => arg === '-u' || arg === '--uid');
-
-  const resolvedUid = uidIdx > -1 && args[uidIdx + 1] ? args[uidIdx + 1] : undefined;
+  let resolvedUid: string | undefined = undefined;
+  if (uidIdx > -1) {
+    const rawUid = args[uidIdx + 1];
+    if (!rawUid || rawUid.startsWith('-')) {
+      logger.error('❌ 参数错误：-u / --uid 需要提供有效的博主 UID。');
+      process.exit(1);
+    }
+    resolvedUid = rawUid;
+  } else {
+    const uidEq = args.find(arg => arg.startsWith('--uid='));
+    if (uidEq) {
+      const val = uidEq.slice('--uid='.length).trim();
+      if (!val) {
+        logger.error('❌ 参数错误：--uid= 不能为空。');
+        process.exit(1);
+      }
+      resolvedUid = val;
+    }
+  }
 
   const { getBloggerDisplayName, getActiveUids } = require('./utils/userFileHelper');
 
@@ -210,21 +245,22 @@ async function start() {
 
         res = await scraper.crawlSinglePost(target, 'CLI');
       }
+
+      if (res.success) {
+        logger.info(`CLI 运行成功:\n${res.message}`);
+        await Notifier.sendText(res.message);
+        await closeDb();
+        process.exitCode = 0;
+      } else {
+        logger.error(`CLI 运行失败:\n${res.message}`);
+        await Notifier.sendText(`❌ 【定向爬取失败报告】\n\n${res.message}`);
+        await closeDb();
+        process.exitCode = 1;
+      }
     } finally {
       activeScraper = null;
     }
-
-    if (res.success) {
-      logger.info(`CLI 运行成功:\n${res.message}`);
-      await Notifier.sendText(res.message);
-      await closeDb();
-      process.exit(0);
-    } else {
-      logger.error(`CLI 运行失败:\n${res.message}`);
-      await Notifier.sendText(`❌ 【定向爬取失败报告】\n\n${res.message}`);
-      await closeDb();
-      process.exit(1);
-    }
+    process.exit(process.exitCode || 0);
   }
 
   if (deleteIdx > -1 && args[deleteIdx + 1]) {
@@ -292,6 +328,118 @@ async function start() {
       await closeDb();
       process.exit(1);
     }
+  }
+
+  const updateCommentsIdx = args.findIndex(arg => arg === '--update-comments' || arg === '-uc');
+  if (updateCommentsIdx > -1) {
+    const cliArgs = args.slice(2);
+    const knownUcFlags = new Set(['--update-comments', '-uc', '--days', '--lookback-mode', '--mode', '--force', '-u', '--uid']);
+    const valueTakingFlags = new Set(['--days', '--lookback-mode', '--mode', '-u', '--uid']);
+    const getFlagValue = (flag: string): string | undefined => {
+      const idx = cliArgs.indexOf(flag);
+      if (idx > -1) return cliArgs[idx + 1];
+      const eq = cliArgs.find(a => a.startsWith(`${flag}=`));
+      return eq !== undefined ? eq.slice(flag.length + 1) : undefined;
+    };
+    for (let i = 0; i < cliArgs.length; i++) {
+      const a = cliArgs[i];
+      if (!a.startsWith('-')) continue;
+      const baseFlag = a.includes('=') ? a.slice(0, a.indexOf('=')) : a;
+      if (!knownUcFlags.has(baseFlag)) {
+        logger.error(`❌ 未知参数：${a}（可用选项：--days, --lookback-mode, --mode, --force, -u/--uid）。`);
+        process.exit(1);
+      }
+      if (!a.includes('=') && valueTakingFlags.has(baseFlag)) i++;
+    }
+
+    const nextArg = args[updateCommentsIdx + 1];
+    const targetPost = nextArg && !nextArg.startsWith('-') ? nextArg : undefined;
+    const rawDays = getFlagValue('--days');
+    const rawLookbackModeInput = getFlagValue('--lookback-mode');
+    const rawModeInput = getFlagValue('--mode');
+    const forceFlag = cliArgs.includes('--force');
+
+    let lookbackDays: number | undefined = undefined;
+    if (rawDays !== undefined) {
+      if (!/^\d+$/.test(rawDays)) {
+        logger.error(`❌ 参数错误：--days 需要一个非负整数（收到: "${rawDays}"）。`);
+        process.exit(1);
+      }
+      lookbackDays = parseInt(rawDays, 10);
+    }
+
+    let lookbackMode: 'range' | 'exact_day' | undefined = undefined;
+    if (rawLookbackModeInput !== undefined) {
+      const rawLookbackMode = rawLookbackModeInput.toLowerCase().trim();
+      if (rawLookbackMode !== 'exact_day' && rawLookbackMode !== 'range') {
+        logger.error(`❌ 参数错误：--lookback-mode 仅支持 range 或 exact_day（收到: "${rawLookbackModeInput}"）。`);
+        process.exit(1);
+      }
+      lookbackMode = rawLookbackMode;
+    }
+
+    let updateMode: 'incremental' | 'merge' | undefined = undefined;
+    if (rawModeInput !== undefined) {
+      const rawMode = rawModeInput.toLowerCase().trim();
+      if (rawMode !== 'merge' && rawMode !== 'incremental') {
+        logger.error(`❌ 参数错误：--mode 仅支持 incremental 或 merge（收到: "${rawModeInput}"）。`);
+        process.exit(1);
+      }
+      updateMode = rawMode;
+    }
+
+    const scraper = new WeiboScraper();
+    activeScraper = scraper;
+    let res: { success: boolean; message: string };
+    let exitCode = 0;
+    try {
+      if (targetPost) {
+        logger.info(`CLI：开始定向更新单条微博 "${targetPost}" 的评论区...`);
+        res = await scraper.updateCommentsForPost(targetPost, {
+          mode: updateMode,
+          force: forceFlag ? true : undefined,
+          triggerSource: 'CLI',
+        });
+      } else {
+        logger.info(`CLI：开始批量回访更新旧微博评论区...`);
+        res = await scraper.updateCommentsBatch({
+          uid: resolvedUid,
+          lookbackDays,
+          lookbackMode,
+          mode: updateMode,
+          force: forceFlag,
+          triggerSource: 'CLI',
+        });
+      }
+
+      if (res.success) {
+        logger.info(`CLI 评论更新完成:\n${res.message}`);
+        await Notifier.sendText(res.message);
+        await closeDb();
+        exitCode = 0;
+      } else {
+        logger.error(`CLI 评论更新失败:\n${res.message}`);
+        await Notifier.sendText(`❌ 【评论区更新失败报告】\n\n${res.message}`);
+        await closeDb();
+        exitCode = 1;
+      }
+    } catch (err: any) {
+      logger.error('CLI 评论更新异常终止:', err);
+      const isExpired = err?.name === 'SessionExpiredError';
+      const tip = isExpired
+        ? '❌ 微博登录会话已过期，请重新扫码或同步 Cookie 后再试。'
+        : `❌ 评论区更新失败: ${err?.message || err}`;
+      await Notifier.sendText(tip);
+      try {
+        await closeDb();
+      } catch (closeErr) {
+        logger.warn('关闭数据库连接时出错:', closeErr);
+      }
+      exitCode = 1;
+    } finally {
+      activeScraper = null;
+    }
+    process.exit(exitCode);
   }
 
   // Check if we should run in Telegram Interactive Daemon Mode

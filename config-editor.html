@@ -1,0 +1,5225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Weibo Backup · 配置工作台</title>
+<link rel="icon" type="image/svg+xml" href="https://cdn.simpleicons.org/sinaweibo/00FF00" />
+<style>
+  /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+  /* Design: Sunlit celadon-paper studio · single jade-teal accent · offline-first */
+
+  :root {
+    --color-paper: oklch(96.6% 0.008 150);
+    --color-paper-2: oklch(93.8% 0.011 150);
+    --color-surface: oklch(99.1% 0.004 150);
+    --color-surface-elevated: oklch(99.6% 0.003 150);
+    --color-rule: oklch(86.8% 0.012 152);
+    --color-rule-strong: oklch(78% 0.016 154);
+
+    --color-ink: oklch(21.5% 0.016 160);
+    --color-ink-2: oklch(34% 0.015 160);
+    --color-muted: oklch(47% 0.014 158);
+    --color-neutral: oklch(59% 0.012 155);
+
+    --color-accent: oklch(46.5% 0.095 165);
+    --color-accent-hover: oklch(40.5% 0.1 165);
+    --color-accent-soft: oklch(92.6% 0.026 165);
+    --color-accent-border: oklch(76% 0.055 165);
+    --color-on-accent: oklch(98.5% 0.004 165);
+
+    --color-warn: oklch(54% 0.12 72);
+    --color-warn-soft: oklch(94.6% 0.032 82);
+    --color-warn-border: oklch(82% 0.065 78);
+
+    --color-danger: oklch(51% 0.145 25);
+    --color-danger-soft: oklch(94.5% 0.028 24);
+    --color-danger-border: oklch(81% 0.065 25);
+
+    --color-code-bg: oklch(94.6% 0.009 152);
+    --color-code-comment: oklch(52% 0.016 155);
+    --color-code-key: oklch(40% 0.095 165);
+    --color-code-val: oklch(32% 0.045 245);
+    --color-code-section: oklch(48% 0.08 70);
+
+    --color-backdrop: oklch(18% 0.015 160 / 0.34);
+    --color-drop-bg: oklch(96.6% 0.008 150 / 0.88);
+    --color-pulse-start: oklch(68% 0.16 58 / 0.55);
+    --color-pulse-end: oklch(68% 0.16 58 / 0);
+    --color-pulse-bg: oklch(93.5% 0.055 72);
+    --color-shadow: oklch(20% 0.018 160 / 0.06);
+    --color-shadow-lg: oklch(18% 0.02 160 / 0.14);
+    --color-focus: oklch(49% 0.11 165);
+
+    --font-display: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+    --font-body: "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", "Menlo", monospace;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-7: 32px;
+
+    --dur-fast: 140ms;
+    --dur-mid: 220ms;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+    --z-topbar: 20;
+    --z-sidebar: 30;
+    --z-drawer: 40;
+    --z-overlay: 50;
+    --z-toast: 60;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    overflow-x: clip;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html.is-drawer-open,
+  body.is-drawer-open {
+    overflow: hidden;
+  }
+
+  button, input, select, textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  /* App Shell */
+  .app-shell {
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-paper-2);
+    border-right: 1px solid var(--color-rule);
+    padding: var(--space-5) var(--space-4) var(--space-4);
+    z-index: var(--z-sidebar);
+    overflow-y: auto;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 0 var(--space-1);
+    margin-bottom: var(--space-3);
+  }
+
+  .brand-wordmark {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--color-ink);
+    margin: 0;
+    font-style: normal;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    color: var(--color-muted);
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .source-pill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    margin-bottom: var(--space-3);
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    font-size: 12px;
+    color: var(--color-ink-2);
+  }
+
+  .source-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-pill);
+    background: var(--color-neutral);
+    flex-shrink: 0;
+  }
+
+  .source-pill.is-loaded .source-dot {
+    background: var(--color-accent);
+  }
+
+  .source-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .search-wrap {
+    position: relative;
+    margin-bottom: var(--space-4);
+  }
+
+  .search-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 14px;
+    height: 14px;
+    color: var(--color-muted);
+    pointer-events: none;
+  }
+
+  .search-input {
+    width: 100%;
+    height: 34px;
+    padding: 0 30px 0 31px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    color: var(--color-ink);
+    transition: border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .search-input::placeholder {
+    color: var(--color-neutral);
+  }
+
+  .search-input:hover {
+    border-color: var(--color-rule-strong);
+  }
+
+  .search-clear {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 22px;
+    height: 22px;
+    border: 0;
+    background: transparent;
+    color: var(--color-muted);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .search-clear.visible {
+    display: flex;
+  }
+
+  .search-clear:hover {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+
+  .nav-group-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--color-muted);
+    padding: 0 var(--space-2);
+    margin: var(--space-2) 0 var(--space-1);
+  }
+
+  .nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .nav-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: var(--radius-md);
+    color: var(--color-ink-2);
+    font-size: 13px;
+    font-weight: 400;
+    cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+
+  .nav-btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    color: var(--color-muted);
+  }
+
+  .nav-btn:hover {
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  .nav-btn.active {
+    background: var(--color-surface);
+    border-color: var(--color-rule);
+    color: var(--color-ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px var(--color-shadow);
+  }
+
+  .nav-btn.active svg {
+    color: var(--color-accent);
+  }
+
+  .nav-label {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-badge {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--color-paper-2);
+    color: var(--color-muted);
+  }
+
+  .nav-btn.active .nav-badge {
+    background: var(--color-paper);
+  }
+
+  .nav-badge.has-changes {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+
+  .nav-badge.has-error {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+    font-weight: 600;
+  }
+
+  .sidebar-divider {
+    height: 1px;
+    background: var(--color-rule);
+    margin: var(--space-3) var(--space-1);
+  }
+
+  .sidebar-footer {
+    margin-top: auto;
+    padding-top: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .privacy-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--color-muted);
+    padding: 0 var(--space-1);
+  }
+
+  .privacy-note svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--color-accent);
+  }
+
+  /* Main Area */
+  .main-area {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-topbar);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-6);
+    background: var(--color-paper);
+    border-bottom: 1px solid var(--color-rule);
+  }
+
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .topbar-title-group {
+    min-width: 0;
+  }
+
+  .topbar-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+    font-style: normal;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 12px;
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    font-size: 11.5px;
+    font-weight: 500;
+    background: var(--color-paper-2);
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .status-chip.is-accent {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
+  .status-chip.is-danger {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
+
+  .status-chip.is-warn {
+    background: var(--color-warn-soft);
+    color: var(--color-warn);
+  }
+
+  .status-chip.is-clickable {
+    cursor: pointer;
+    border: 0;
+  }
+
+  .status-chip.is-clickable:hover {
+    filter: brightness(0.96);
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-shrink: 0;
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 13px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-rule-strong);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform 90ms var(--ease-out);
+  }
+
+  .btn svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
+  .btn:hover {
+    background: var(--color-paper-2);
+    border-color: var(--color-neutral);
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  .btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-ink-2);
+  }
+
+  .btn-ghost:hover {
+    background: var(--color-paper-2);
+    border-color: transparent;
+    color: var(--color-ink);
+  }
+
+  .btn-primary {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .btn-primary:hover {
+    background: var(--color-accent-hover);
+    border-color: var(--color-accent-hover);
+    color: var(--color-on-accent);
+  }
+
+  .btn-sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+    border-radius: var(--radius-sm);
+  }
+
+  .btn-danger-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-muted);
+  }
+
+  .btn-danger-ghost:hover {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
+
+  /* Workspace Body */
+  .workspace {
+    padding: var(--space-5) var(--space-6) 56px;
+    max-width: 1360px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  /* Intro Banner */
+  .intro-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 11px 15px;
+    margin-bottom: var(--space-5);
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-lg);
+    font-size: 13px;
+    color: var(--color-ink-2);
+  }
+
+  .intro-banner-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .intro-banner-main svg {
+    width: 16px;
+    height: 16px;
+    color: var(--color-accent);
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .intro-banner-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .intro-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    font-size: 12px;
+    color: var(--color-muted);
+  }
+
+  .intro-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .intro-banner code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 1px 5px;
+    background: var(--color-paper-2);
+    border-radius: 4px;
+    color: var(--color-ink);
+  }
+
+  .intro-close {
+    width: 26px;
+    height: 26px;
+    border: 0;
+    background: transparent;
+    color: var(--color-muted);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .intro-close:hover {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+
+  /* Quick stats strip in overview */
+  .summary-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-5);
+  }
+
+  .summary-tile {
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-lg);
+    padding: 12px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .summary-label {
+    font-size: 11.5px;
+    color: var(--color-muted);
+  }
+
+  .summary-value {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .summary-value.is-mono {
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+  }
+
+  /* Bento Grid for Sections */
+  .sections-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5);
+    align-items: start;
+  }
+
+  .section-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5);
+    box-shadow: 0 1px 3px var(--color-shadow);
+    min-width: 0;
+  }
+
+  .section-card.span-2 {
+    grid-column: 1 / -1;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-bottom: var(--space-3);
+    margin-bottom: var(--space-4);
+    border-bottom: 1px solid var(--color-rule);
+  }
+
+  .section-head-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .section-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-md);
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .section-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .section-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+    font-style: normal;
+  }
+
+  .section-desc {
+    margin: 1px 0 0;
+    font-size: 12px;
+    color: var(--color-muted);
+  }
+
+  .section-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  /* Field layouts inside section cards */
+  .fields-grid-1 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .fields-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4) var(--space-5);
+    align-items: start;
+  }
+
+  .fields-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .fields-grid-2.is-compact {
+    gap: 10px 16px;
+  }
+
+  .fields-grid-2.is-compact .field-item {
+    gap: 4px;
+    padding: 0;
+  }
+
+  .fields-grid-2.is-compact .field-item.is-switch-row {
+    padding: 6px 10px;
+  }
+
+  .fields-grid-2.is-compact .text-input,
+  .fields-grid-2.is-compact .number-input {
+    height: 32px;
+    font-size: 12.5px;
+  }
+
+  .fields-grid-2.is-compact .seg-btn {
+    height: 26px;
+    font-size: 12px;
+  }
+
+  .fields-grid-2.is-compact .chip-btn {
+    height: 20px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  .fields-grid-2.is-compact .field-help {
+    font-size: 11.5px;
+    line-height: 1.38;
+  }
+
+  .field-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 2px 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+
+  .field-item.span-2 {
+    grid-column: 1 / -1;
+  }
+
+  .field-item.is-dimmed {
+    opacity: 0.52;
+  }
+
+  .field-item.is-switch-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 8px 11px;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    background: var(--color-paper);
+  }
+
+  .field-item.is-switch-row.is-on {
+    background: var(--color-accent-soft);
+    border-color: var(--color-accent-border);
+  }
+
+  .field-item.has-error .text-input,
+  .field-item.has-error .number-input {
+    border-color: var(--color-danger);
+  }
+
+  .field-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .field-title-line {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .field-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+
+  .field-item[data-field-key]:hover .field-label {
+    text-decoration: underline dotted var(--color-neutral);
+    text-underline-offset: 3px;
+  }
+
+  .key-tooltip {
+    position: fixed;
+    z-index: var(--z-toast);
+    padding: 4px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--color-ink);
+    color: var(--color-surface);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    line-height: 1.3;
+    box-shadow: 0 4px 14px var(--color-shadow-lg);
+    pointer-events: none;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateY(3px);
+    transition: opacity 110ms var(--ease-out), transform 110ms var(--ease-out);
+  }
+
+  .key-tooltip.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .mod-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
+    flex-shrink: 0;
+  }
+
+  .tag-badge {
+    font-size: 10.5px;
+    font-weight: 500;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--color-paper-2);
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+
+  .tag-badge.is-accent {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
+  .tag-badge.is-warn {
+    background: var(--color-warn-soft);
+    color: var(--color-warn);
+  }
+
+  .tag-badge.is-missing {
+    background: var(--color-warn-soft);
+    color: var(--color-warn);
+    border: 1px dashed var(--color-warn-border);
+  }
+
+  .inline-ref-link {
+    display: inline;
+    padding: 0 1px;
+    margin: 0;
+    border: 0;
+    border-bottom: 1px dashed var(--color-accent-border);
+    background: transparent;
+    color: var(--color-accent);
+    font-size: inherit;
+    font-weight: 500;
+    line-height: inherit;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+
+  .inline-ref-link:hover {
+    background: var(--color-accent-soft);
+    border-bottom-color: var(--color-accent);
+    color: var(--color-accent-hover);
+  }
+
+  .media-cell-key.is-missing {
+    color: var(--color-warn);
+  }
+
+  /* Missing / Unconfigured grouped sections */
+  .missing-type-block + .missing-type-block {
+    margin-top: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: 1px dashed var(--color-rule-strong);
+  }
+
+  .missing-type-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+    flex-wrap: wrap;
+  }
+
+  .missing-type-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .missing-type-desc {
+    font-size: 12px;
+    color: var(--color-muted);
+    margin: 2px 0 0;
+  }
+
+  .missing-jump-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .missing-jump-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--color-warn-border);
+    background: var(--color-paper);
+    color: var(--color-ink-2);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .missing-jump-btn:hover {
+    background: var(--color-warn-soft);
+    border-color: var(--color-warn);
+    color: var(--color-ink);
+  }
+
+  .missing-jump-btn code {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--color-muted);
+  }
+
+  @keyframes fieldPulse {
+    0% { box-shadow: 0 0 0 0 var(--color-pulse-start); background-color: var(--color-pulse-bg); }
+    65% { box-shadow: 0 0 0 7px var(--color-pulse-end); background-color: transparent; }
+    100% { box-shadow: 0 0 0 0 var(--color-pulse-end); background-color: transparent; }
+  }
+
+  .field-item.field-highlight {
+    border-radius: var(--radius-md);
+    animation: fieldPulse 620ms var(--ease-out) 3;
+  }
+
+  .field-help {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--color-muted);
+    margin: 0;
+  }
+
+  .field-error {
+    font-size: 11.5px;
+    color: var(--color-danger);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .field-error svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+  }
+
+  .inline-callout {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-warn-border);
+    background: var(--color-warn-soft);
+    color: var(--color-ink-2);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .inline-callout.is-info {
+    border-color: var(--color-accent-border);
+    background: var(--color-accent-soft);
+    color: var(--color-ink-2);
+  }
+
+  .inline-callout svg {
+    width: 15px;
+    height: 15px;
+    color: var(--color-warn);
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .inline-callout.is-info svg {
+    color: var(--color-accent);
+  }
+
+  .inline-callout-action {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  /* Controls */
+  .input-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .input-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .text-input,
+  .number-input {
+    width: 100%;
+    height: 36px;
+    padding: 0 11px;
+    background: var(--color-paper);
+    border: 1px solid var(--color-rule-strong);
+    border-radius: var(--radius-md);
+    color: var(--color-ink);
+    font-size: 13px;
+    transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .text-input.is-mono,
+  .number-input {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+  }
+
+  .text-input:hover,
+  .number-input:hover {
+    border-color: var(--color-neutral);
+  }
+
+  .text-input:focus,
+  .number-input:focus {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-accent);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
+  }
+
+  .text-input::placeholder,
+  .number-input::placeholder {
+    color: var(--color-neutral);
+  }
+
+  .input-wrap.has-suffix .text-input,
+  .input-wrap.has-suffix .number-input {
+    padding-right: 42px;
+  }
+
+  .input-wrap.has-eye .text-input {
+    padding-right: 36px;
+  }
+
+  .date-picker-native {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    border: 0;
+    padding: 0;
+  }
+
+  .input-suffix {
+    position: absolute;
+    right: 11px;
+    font-size: 11.5px;
+    color: var(--color-muted);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .icon-btn {
+    position: absolute;
+    right: 5px;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .icon-btn:hover {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+
+  .icon-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .clear-btn {
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    background: var(--color-paper);
+    color: var(--color-muted);
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .clear-btn:hover {
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+
+  /* Quick Chips */
+  .preset-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 2px;
+  }
+
+  .chip-btn {
+    height: 23px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--color-rule);
+    background: var(--color-surface);
+    color: var(--color-muted);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .chip-btn.is-text {
+    font-family: var(--font-body);
+  }
+
+  .chip-btn:hover {
+    border-color: var(--color-accent-border);
+    color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+
+  .chip-btn.active {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+    background: var(--color-accent-soft);
+    font-weight: 600;
+  }
+
+  /* Toggle Switch */
+  .switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 38px;
+    height: 22px;
+    padding: 2px;
+    border: 1px solid var(--color-rule-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-paper-2);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .switch-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface-elevated);
+    box-shadow: 0 1px 2px var(--color-shadow-lg);
+    transform: translateX(0);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .switch[aria-checked="true"] {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+
+  .switch[aria-checked="true"] .switch-thumb {
+    transform: translateX(16px);
+  }
+
+  /* Segmented Control */
+  .segmented {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    padding: 3px;
+    border-radius: var(--radius-md);
+    background: var(--color-paper-2);
+    border: 1px solid var(--color-rule);
+    gap: 2px;
+  }
+
+  .seg-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  }
+
+  .seg-btn:hover {
+    color: var(--color-ink);
+  }
+
+  .seg-btn.active {
+    background: var(--color-surface-elevated);
+    color: var(--color-ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px var(--color-shadow);
+  }
+
+  /* Radio / Multi-select cards */
+  .option-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .option-cards.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .option-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-rule);
+    background: var(--color-paper);
+    cursor: pointer;
+    text-align: left;
+    transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .option-card:hover {
+    border-color: var(--color-rule-strong);
+    background: var(--color-surface-elevated);
+  }
+
+  .option-card.active {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+
+  .option-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .option-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+
+  .option-card.active .option-card-title {
+    color: var(--color-accent);
+  }
+
+  .option-card-check {
+    width: 15px;
+    height: 15px;
+    border-radius: var(--radius-pill);
+    border: 1.5px solid var(--color-rule-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .option-card.is-multi .option-card-check {
+    border-radius: 4px;
+  }
+
+  .option-card.active .option-card-check {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .option-card-check svg {
+    width: 10px;
+    height: 10px;
+    opacity: 0;
+  }
+
+  .option-card.active .option-card-check svg {
+    opacity: 1;
+  }
+
+  .option-card-desc {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--color-muted);
+  }
+
+  /* Media Matrix */
+  .media-matrix {
+    width: 100%;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  .media-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
+    align-items: center;
+    border-bottom: 1px solid var(--color-rule);
+  }
+
+  .media-row:last-child {
+    border-bottom: 0;
+  }
+
+  .media-row.is-head {
+    background: var(--color-paper-2);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-ink-2);
+  }
+
+  .media-cell {
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .media-cell.is-center {
+    justify-content: center;
+    border-left: 1px solid var(--color-rule);
+  }
+
+  .media-cell.is-dimmed {
+    opacity: 0.42;
+  }
+
+  .media-row-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+
+  .media-row-sub {
+    font-size: 11px;
+    color: var(--color-muted);
+  }
+
+  .media-cell-key {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-muted);
+  }
+
+  .media-toggle-cell {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .media-footer-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: var(--space-4);
+    margin-top: var(--space-4);
+    align-items: center;
+  }
+
+  .range-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .range-slider {
+    flex: 1;
+    accent-color: var(--color-accent);
+    cursor: pointer;
+  }
+
+  /* Notification Channel Grid */
+  .channels-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    margin-top: var(--space-4);
+  }
+
+  .channel-panel {
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    padding: 14px 15px;
+    background: var(--color-paper);
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .channel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .channel-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .channel-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-pill);
+    background: var(--color-rule-strong);
+  }
+
+  .channel-dot.is-configured {
+    background: var(--color-accent);
+  }
+
+  .channel-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+
+  .mini-tabs {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--color-paper-2);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-sm);
+    gap: 2px;
+  }
+
+  .mini-tab {
+    border: 0;
+    background: transparent;
+    padding: 2px 8px;
+    font-size: 11px;
+    color: var(--color-muted);
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .mini-tab.active {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+
+  /* Preview sub-box */
+  .rule-preview {
+    padding: 8px 11px;
+    border-radius: var(--radius-md);
+    background: var(--color-accent-soft);
+    color: var(--color-ink-2);
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .rule-preview svg {
+    width: 14px;
+    height: 14px;
+    color: var(--color-accent);
+    flex-shrink: 0;
+  }
+
+  /* Empty Search State */
+  .empty-state {
+    grid-column: 1 / -1;
+    padding: 48px 24px;
+    text-align: center;
+    background: var(--color-surface);
+    border: 1px dashed var(--color-rule-strong);
+    border-radius: var(--radius-lg);
+    color: var(--color-muted);
+  }
+
+  .empty-state p {
+    margin: 8px 0 14px;
+  }
+
+  /* Unknown Keys Panel */
+  .extra-keys-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .extra-key-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 11px;
+    border-radius: var(--radius-md);
+    background: var(--color-paper);
+    border: 1px solid var(--color-rule);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .extra-key-row span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Export Drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--color-backdrop);
+    z-index: var(--z-drawer);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-mid) var(--ease-out);
+  }
+
+  .drawer-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    height: 100dvh;
+    width: min(640px, 100vw);
+    background: var(--color-surface);
+    border-left: 1px solid var(--color-rule);
+    box-shadow: -8px 0 32px var(--color-shadow-lg);
+    z-index: calc(var(--z-drawer) + 1);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    overscroll-behavior: contain;
+    pointer-events: none;
+    transform: translateX(100%);
+    transition: transform var(--dur-mid) var(--ease-out);
+  }
+
+  .drawer.open {
+    pointer-events: auto;
+    transform: translateX(0);
+  }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--color-rule);
+  }
+
+  .drawer-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    font-style: normal;
+  }
+
+  .drawer-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    padding: 10px var(--space-5);
+    border-bottom: 1px solid var(--color-rule);
+    background: var(--color-paper);
+  }
+
+  .drawer-check-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--color-ink-2);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .check-label input {
+    accent-color: var(--color-accent);
+  }
+
+  .drawer-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: var(--space-4) var(--space-5);
+    background: var(--color-code-bg);
+  }
+
+  .drawer-health {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 10px var(--space-5);
+    max-height: 180px;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--color-rule);
+    background: var(--color-warn-soft);
+    font-size: 12px;
+  }
+
+  .drawer-health.visible {
+    display: flex;
+  }
+
+  .drawer-health.has-error {
+    background: var(--color-danger-soft);
+    border-bottom-color: var(--color-danger-border);
+  }
+
+  .drawer-health-title {
+    font-weight: 600;
+    color: var(--color-ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .drawer-health-title svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    color: var(--color-warn);
+  }
+
+  .drawer-health.has-error .drawer-health-title svg {
+    color: var(--color-danger);
+  }
+
+  .drawer-health-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .drawer-health-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    color: var(--color-ink-2);
+    line-height: 1.4;
+  }
+
+  .drawer-health-item.is-error {
+    color: var(--color-danger);
+    font-weight: 500;
+  }
+
+  .drawer-health-jump {
+    border: 0;
+    background: transparent;
+    color: var(--color-accent);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    padding: 0 2px;
+    flex-shrink: 0;
+  }
+
+  .drawer-health-jump:hover {
+    text-decoration: underline;
+  }
+
+  .code-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre;
+    color: var(--color-ink);
+    tab-size: 2;
+  }
+
+  .tok-section { color: var(--color-code-section); font-weight: 600; }
+  .tok-comment { color: var(--color-code-comment); }
+  .tok-key { color: var(--color-code-key); font-weight: 600; }
+  .tok-eq { color: var(--color-muted); }
+  .tok-val { color: var(--color-code-val); }
+
+  .diff-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .diff-item {
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: center;
+  }
+
+  .diff-key {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-accent);
+  }
+
+  .diff-label {
+    font-size: 11.5px;
+    color: var(--color-muted);
+  }
+
+  .diff-vals {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    flex-wrap: wrap;
+  }
+
+  .diff-old {
+    color: var(--color-muted);
+    text-decoration: line-through;
+  }
+
+  .diff-new {
+    color: var(--color-ink);
+    background: var(--color-accent-soft);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+
+  .drawer-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-5);
+    border-top: 1px solid var(--color-rule);
+    background: var(--color-surface);
+    flex-wrap: wrap;
+  }
+
+  .drawer-tip {
+    font-size: 11.5px;
+    color: var(--color-muted);
+  }
+
+  .drawer-foot-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Drag Overlay */
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    background: var(--color-drop-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+
+  .drop-overlay.active {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .drop-box {
+    width: min(460px, 100%);
+    padding: 40px 28px;
+    border: 2px dashed var(--color-accent);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    text-align: center;
+    color: var(--color-ink);
+  }
+
+  .drop-box svg {
+    width: 32px;
+    height: 32px;
+    color: var(--color-accent);
+    margin-bottom: 10px;
+  }
+
+  .drop-box h3 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-style: normal;
+  }
+
+  .drop-box p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--color-muted);
+  }
+
+  /* Toast */
+  .toast-stack {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-toast);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .toast {
+    padding: 9px 16px;
+    border-radius: var(--radius-pill);
+    background: var(--color-ink);
+    color: var(--color-surface);
+    font-size: 12.5px;
+    font-weight: 500;
+    box-shadow: 0 4px 16px var(--color-shadow-lg);
+    max-width: min(520px, calc(100vw - 32px));
+    text-align: center;
+    white-space: normal;
+    line-height: 1.45;
+    pointer-events: auto;
+  }
+
+  .toast.is-error {
+    background: var(--color-danger);
+  }
+
+  /* Confirm Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    background: var(--color-backdrop);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal-card {
+    width: min(400px, 100%);
+    background: var(--color-surface);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-lg);
+    padding: var(--space-5);
+    box-shadow: 0 12px 36px var(--color-shadow-lg);
+  }
+
+  .modal-card h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-style: normal;
+  }
+
+  .modal-card p {
+    margin: 0 0 18px;
+    font-size: 13px;
+    color: var(--color-muted);
+  }
+
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .paste-modal-card {
+    width: min(600px, 100%);
+  }
+
+  .paste-textarea {
+    width: 100%;
+    min-height: 220px;
+    max-height: 52vh;
+    padding: 12px 13px;
+    margin-bottom: 14px;
+    background: var(--color-code-bg);
+    border: 1px solid var(--color-rule-strong);
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--color-ink);
+    resize: vertical;
+  }
+
+  .paste-textarea:focus {
+    outline: none;
+    background: var(--color-surface-elevated);
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
+  }
+
+  .paste-textarea::placeholder {
+    color: var(--color-neutral);
+  }
+
+  .paste-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  /* Mobile Nav Toggle */
+  .mobile-menu-btn {
+    display: none;
+  }
+
+  .sidebar-scrim {
+    display: none;
+  }
+
+  /* Responsive Breakpoints */
+  @media (max-width: 1120px) {
+    .sections-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .summary-strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .channels-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .media-footer-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 820px) {
+    .app-shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sidebar {
+      position: fixed;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 268px;
+      transform: translateX(-100%);
+      transition: transform var(--dur-mid) var(--ease-out);
+      box-shadow: 8px 0 28px var(--color-shadow-lg);
+    }
+    .sidebar.open {
+      transform: translateX(0);
+    }
+    .sidebar-scrim {
+      position: fixed;
+      inset: 0;
+      background: var(--color-backdrop);
+      z-index: calc(var(--z-sidebar) - 1);
+    }
+    .sidebar-scrim.open {
+      display: block;
+    }
+    .mobile-menu-btn {
+      display: inline-flex;
+      padding: 0 9px;
+    }
+    .topbar {
+      padding: var(--space-3) var(--space-4);
+      gap: var(--space-2);
+    }
+    .workspace {
+      padding: var(--space-4) var(--space-4) 48px;
+    }
+    .fields-grid-2,
+    .fields-grid-3,
+    .option-cards,
+    .option-cards.cols-2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .btn-label-hide-sm {
+      display: none;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .summary-strip {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .media-row {
+      grid-template-columns: minmax(0, 1.1fr) repeat(2, minmax(0, 0.9fr));
+    }
+    .media-cell {
+      padding: 9px 8px;
+    }
+    .media-cell-key {
+      display: none;
+    }
+    .intro-banner {
+      align-items: flex-start;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <div class="sidebar-scrim" id="sidebarScrim"></div>
+
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar" aria-label="配置分类导航">
+    <div class="brand">
+      <h1 class="brand-wordmark">Weibo Backup</h1>
+      <span class="brand-sub">配置工作台</span>
+    </div>
+
+    <div class="source-pill" id="sourcePill" title="当前加载的配置来源">
+      <span class="source-dot"></span>
+      <span class="source-text" id="sourceText">默认模板 · .env.example</span>
+    </div>
+
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="text" class="search-input" id="searchInput" placeholder="搜索变量名或说明…" autocomplete="off" />
+      <button type="button" class="search-clear" id="searchClear" aria-label="清空搜索">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="nav-group-label">视图</div>
+    <ul class="nav-list" id="viewNav"></ul>
+
+    <div class="nav-group-label" style="margin-top: 12px;">配置分组</div>
+    <ul class="nav-list" id="catNav"></ul>
+
+    <div class="sidebar-divider"></div>
+
+    <div class="sidebar-footer">
+      <button type="button" class="btn btn-sm" id="sidebarImportBtn" style="width: 100%; justify-content: flex-start;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+        导入本地 .env / 模板
+      </button>
+      <button type="button" class="btn btn-sm" id="sidebarPasteBtn" style="width: 100%; justify-content: flex-start;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+        粘贴配置文本
+      </button>
+      <button type="button" class="btn btn-danger-ghost btn-sm" id="resetAllBtn" style="width: 100%; justify-content: flex-start;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        恢复全部默认值
+      </button>
+      <div class="privacy-note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>除标签页图标外纯本地离线运行，所有密钥仅保留在浏览器内存中，不会写入磁盘缓存或上传网络。</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="btn btn-sm mobile-menu-btn" id="mobileMenuBtn" aria-label="打开导航菜单">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+        </button>
+        <div class="topbar-title-group">
+          <h2 class="topbar-title" id="topbarTitle">全部配置</h2>
+          <div class="topbar-meta">
+            <span id="totalKeysLabel">共 60 项配置</span>
+            <span class="status-chip" id="modifiedChip">未改动</span>
+            <button type="button" class="status-chip is-warn is-clickable" id="missingChip" style="display:none;" title="点击筛选原 .env 中缺失或未配置的项目">缺失 / 未配 0 项</button>
+            <button type="button" class="status-chip is-warn is-clickable" id="warnChip" style="display:none;" title="点击查看跨选项生效提醒">提醒 0 项</button>
+            <span class="status-chip is-danger" id="errorChip" style="display:none;">0 项待修正</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn" id="importBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+          <span class="btn-label-hide-sm">导入 .env</span>
+        </button>
+        <button type="button" class="btn" id="pasteBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+          <span class="btn-label-hide-sm">粘贴配置</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="saveBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>预览 / 导出</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div class="intro-banner" id="introBanner">
+        <div class="intro-banner-main">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+          <div class="intro-banner-body">
+            <span>双击打开时受浏览器安全限制，网页无法静默读取同目录文件。已默认内置 <code>.env.example</code> 全部配置；如需编辑现有 <code>.env</code>，请点击「导入 .env」或直接将文件拖入窗口。</span>
+            <div class="intro-legend">
+              <span class="intro-legend-item"><span class="tag-badge is-missing">未配置</span>可选项留空，不影响运行</span>
+              <span class="intro-legend-item"><span class="tag-badge is-missing">原文件无此项</span>按模板默认值补全，一般不影响</span>
+              <span class="intro-legend-item"><span class="tag-badge is-missing">沿用兜底</span>按程序实际默认值回填（<code>SAVE_TYPES</code> / <code>DB_SSL_REJECT_UNAUTHORIZED</code>），保持原行为</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="intro-close" id="introClose" aria-label="关闭提示">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="summary-strip" id="summaryStrip"></div>
+
+      <div class="sections-grid" id="sectionsContainer"></div>
+    </main>
+  </div>
+</div>
+
+<!-- Hidden File Input -->
+<input type="file" id="fileInput" style="display:none" accept=".env,.example,.txt,text/plain,*/*" />
+
+<!-- Drag & Drop Overlay -->
+<div class="drop-overlay" id="dropOverlay">
+  <div class="drop-box">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+    <h3>松开鼠标以导入配置文件</h3>
+    <p>支持拖入 <code>.env</code> 或 <code>.env.example</code>，导入后自动回填所有可视化选项</p>
+  </div>
+</div>
+
+<!-- Export / Preview Drawer -->
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="drawer" id="drawer" aria-label="配置预览与导出">
+  <div class="drawer-head">
+    <div>
+      <h3 class="drawer-title">生成与导出 .env</h3>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" id="closeDrawerBtn" aria-label="关闭面板">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      关闭
+    </button>
+  </div>
+
+  <div class="drawer-controls">
+    <div class="mini-tabs" role="tablist">
+      <button type="button" class="mini-tab active" data-drawer-tab="env">.env 预览</button>
+      <button type="button" class="mini-tab" data-drawer-tab="diff">改动清单 (<span id="diffCountTab">0</span>)</button>
+    </div>
+
+    <div class="drawer-check-group" id="exportOptionsGroup">
+      <label class="check-label">
+        <input type="checkbox" id="optComments" checked />
+        包含中文注释
+      </label>
+      <label class="check-label">
+        <input type="checkbox" id="optCompact" />
+        仅输出已设值项
+      </label>
+      <label class="check-label" id="optExtrasWrap" style="display:none;">
+        <input type="checkbox" id="optExtras" checked />
+        保留自定义变量
+      </label>
+    </div>
+  </div>
+
+  <div class="drawer-health" id="drawerHealth" aria-live="polite"></div>
+
+  <div class="drawer-body" id="drawerBody"></div>
+
+  <div class="drawer-foot">
+    <span class="drawer-tip">若浏览器将下载文件存为 <code>env</code> 或 <code>.env.txt</code>，放入项目根目录后请重命名为 <code>.env</code></span>
+    <div class="drawer-foot-btns">
+      <button type="button" class="btn" id="copyEnvBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        复制内容
+      </button>
+      <button type="button" class="btn btn-primary" id="downloadEnvBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+        下载 .env 文件
+      </button>
+    </div>
+  </div>
+</aside>
+
+<!-- Paste Config Modal -->
+<div class="modal-backdrop" id="pasteModal">
+  <div class="modal-card paste-modal-card">
+    <h3>粘贴 .env 配置内容</h3>
+    <p>将现有 <code>.env</code> 内容粘贴到下方，点击「导入并应用」即可自动回填所有可视化选项（<code>#</code> 注释行不会被误启用）。</p>
+    <textarea class="paste-textarea" id="pasteTextarea" spellcheck="false" placeholder="USER_ID_LIST=userid.txt&#10;LOGIN_MODE=TERMINAL_QR&#10;SCRAPE_COMMENTS=true&#10;..."></textarea>
+    <div class="paste-modal-foot">
+      <button type="button" class="btn btn-sm" id="readClipboardBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+        从剪贴板读取
+      </button>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="cancelPasteBtn">取消</button>
+        <button type="button" class="btn btn-primary" id="confirmPasteBtn">导入并应用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Download Format Error Confirm Modal -->
+<div class="modal-backdrop" id="downloadConfirmModal">
+  <div class="modal-card">
+    <h3>存在格式错误，仍要下载吗？</h3>
+    <p id="downloadConfirmText">当前仍有格式错误项，直接运行可能会报错或行为异常。建议先返回修正，或确认后再下载。</p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="cancelDownloadBtn">返回修正</button>
+      <button type="button" class="btn btn-primary" style="background: var(--color-warn); border-color: var(--color-warn);" id="confirmDownloadBtn">仍要下载</button>
+    </div>
+  </div>
+</div>
+
+<!-- Reset Confirm Modal -->
+<div class="modal-backdrop" id="resetModal">
+  <div class="modal-card">
+    <h3>恢复全部默认配置？</h3>
+    <p>将把当前表单中的所有修改重置为 <code>.env.example</code> 的默认值，并清空已导入的来源状态。此操作不会修改您电脑上现有的 <code>.env</code> 文件。</p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="cancelResetBtn">取消</button>
+      <button type="button" class="btn btn-primary" style="background: var(--color-danger); border-color: var(--color-danger);" id="confirmResetBtn">确认恢复</button>
+    </div>
+  </div>
+</div>
+
+<!-- Floating Key Tooltip -->
+<div class="key-tooltip" id="keyTooltip" role="tooltip" aria-hidden="true"></div>
+
+<!-- Toast Stack -->
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+   * 1. Icons (Unified inline stroke SVG set)
+   * ========================================================= */
+  const ICONS = {
+    grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>',
+    diff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+    auth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+    scrape: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+    media: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>',
+    storage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+    notify: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+    hook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+    calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>',
+  };
+
+  /* =========================================================
+   * 2. Complete Schema (60 keys from .env.example + DATE_ORDER)
+   * ========================================================= */
+  const CATEGORIES = [
+    { id: 'target', title: '目标与时间范围', desc: '抓取哪些账号与日期区间', icon: 'target', span2: false },
+    { id: 'auth', title: '登录与会话安全', desc: '扫码策略、凭证与自动续期', icon: 'auth', span2: false },
+    { id: 'scrape', title: '抓取与评论规则', desc: '原创过滤、评论深度与请求频率', icon: 'scrape', span2: false },
+    { id: 'comment_update', title: '旧微博评论增量回访', desc: '定时回访历史微博补全评论区', icon: 'clock', span2: false },
+    { id: 'media', title: '多媒体下载矩阵', desc: '按原创 / 转发分别控制下载类型与并发', icon: 'media', span2: true },
+    { id: 'storage', title: '输出格式与数据库', desc: '导出文件类型与关系型数据库持久化', icon: 'storage', span2: true },
+    { id: 'notify', title: '守护进程与通知渠道', desc: '定时任务、代理与多平台机器人通知', icon: 'notify', span2: true },
+    { id: 'hook', title: '任务后置扩展脚本', desc: '爬取结束后自动调用上传或告警脚本', icon: 'hook', span2: true },
+  ];
+
+  // Defaults mirror .env.example (commented optional keys default to "" unless noted)
+  const FIELDS = [
+    // 1. 目标与范围 (4)
+    { key: 'USER_ID_LIST', cat: 'target', label: '目标账号 / 文件列表', default: 'userid.txt', commentOutWhenEmpty: false, desc: '支持单 UID、英文逗号分隔多 UID，或以 .txt 结尾的游标文件路径。', placeholder: 'userid.txt 或 6634214154,2902408801' },
+    { key: 'START_DATE', cat: 'target', label: '开始日期', default: '', commentOutWhenEmpty: true, desc: '留空使用主页 Feed 模式；填写后启用增量/时间搜索模式。', placeholder: '2026-01-01' },
+    { key: 'END_DATE', cat: 'target', label: '结束日期', default: '', commentOutWhenEmpty: true, desc: '可选，填写开始日期而留空结束日期时自动抓取至当天。', placeholder: '2026-07-01' },
+    { key: 'DATE_ORDER', cat: 'target', label: '日期遍历顺序', default: 'asc', commentOutWhenEmpty: true, commentWhenUnset: true, desc: '进阶项，控制按日期抓取时是从早到晚（正序）还是从晚到早（倒序）。', advanced: true },
+
+    // 2. 登录与会话 (5)
+    { key: 'LOGIN_MODE', cat: 'auth', label: '登录策略模式', default: 'TERMINAL_QR', commentOutWhenEmpty: false, desc: '选择首次或会话失效时的登录授权方式。' },
+    { key: 'STATE_FILE', cat: 'auth', label: '会话凭证文件路径', default: 'state.json', commentOutWhenEmpty: false, desc: 'Cookie / LocalStorage 持久化存储位置。', placeholder: 'state.json' },
+    { key: 'WEIBO_SAVESTATE', cat: 'auth', label: '登录态保持天数', default: '180', placeholder: '180', commentOutWhenEmpty: true, activeWhenMissing: true, desc: '默认保持 180 天（留空/注释仍按 180 天）。', type: 'number', min: 1 },
+    { key: 'WEIBO_SESSION_REFRESH_ENABLED', cat: 'auth', label: '自动续期与心跳检查', default: 'true', commentOutWhenEmpty: false, activeWhenMissing: true, desc: '定期向微博发送心跳请求延长会话有效期。', type: 'bool' },
+    { key: 'WEIBO_SESSION_REFRESH_INTERVAL', cat: 'auth', label: '续期检查间隔', default: '12h', commentOutWhenEmpty: false, commentWhenUnset: true, desc: '守护进程模式下自动检查续期的时间间隔。', type: 'duration' },
+
+    // 3. 抓取与评论 (8)
+    { key: 'ONLY_ORIGINAL', cat: 'scrape', label: '抓取内容范围', default: 'false', commentOutWhenEmpty: false, desc: '决定是否包含博主转发的微博；选择「仅原创微博」将自动跳过转发内容。', type: 'bool' },
+    { key: 'SCRAPE_COMMENTS', cat: 'scrape', label: '抓取微博评论区', default: 'false', commentOutWhenEmpty: false, desc: '开启后会请求评论 API 并一并归档评论。', type: 'bool' },
+    { key: 'MAX_COMMENTS_PER_POST', cat: 'scrape', label: '单条最大评论数', default: '50', commentOutWhenEmpty: false, desc: '填 0 或负数表示无上限，抓取全部评论。', type: 'int' },
+    { key: 'COMMENT_FLOW', cat: 'scrape', label: '评论排序模式', default: '0', commentOutWhenEmpty: false, desc: '热度模式在未达上限时会自动衔接时间线补全。' },
+    { key: 'MAX_SUB_COMMENTS_PER_COMMENT', cat: 'scrape', label: '单评最大楼中楼数', default: '50', commentOutWhenEmpty: false, desc: '二级回复抓取上限，填 0 则跟随主评上限深入抓取。', type: 'int' },
+    { key: 'COMMENT_CHUNKING_THRESHOLD', cat: 'scrape', label: '分批暂存阈值', default: '200', commentOutWhenEmpty: false, desc: '达此数量先存正文媒体再每 100 条暂存；0 关闭分批。', type: 'int' },
+    { key: 'REQUEST_DELAY_MIN', cat: 'scrape', label: '请求延迟下限', default: '1500', commentOutWhenEmpty: false, desc: '防风控随机等待下限（毫秒）。', type: 'number', min: 0 },
+    { key: 'REQUEST_DELAY_MAX', cat: 'scrape', label: '请求延迟上限', default: '3000', commentOutWhenEmpty: false, desc: '防风控随机等待上限（毫秒），须 ≥ 下限。', type: 'number', min: 0 },
+
+    // 4. 旧微博评论增量回访 (8)
+    { key: 'AUTO_UPDATE_COMMENTS', cat: 'comment_update', label: '开启定时评论回访', default: 'false', commentOutWhenEmpty: false, desc: '仅刷新评论与互动数，不重复下载正文媒体。', type: 'bool' },
+    { key: 'COMMENT_UPDATE_SCHEDULE_MODE', cat: 'comment_update', label: '回访调度模式', default: 'after_crawl', commentOutWhenEmpty: false, desc: '仅在开启「守护进程模式」且启用「定时评论回访」时生效。' },
+    { key: 'SCHEDULE_COMMENT_UPDATE_TIME', cat: 'comment_update', label: '独立回访时间', default: '', commentOutWhenEmpty: true, desc: '需同时开启「守护进程模式」、「定时评论回访」并选择「独立时间」才会生效。填写北京时间 HH:MM（多个用逗号分隔），建议与主爬取时间错开 1～2 小时。', type: 'time_list', placeholder: '02:00,14:00' },
+    { key: 'COMMENT_UPDATE_LOOKBACK_MODE', cat: 'comment_update', label: '日期窗口模式', default: 'exact_day', commentOutWhenEmpty: false, desc: '「指定单日」只回访正好 N 天前那一天（默认，零重叠更省请求）；「范围窗口」回访过去 N 天至今天的微博。' },
+    { key: 'COMMENT_UPDATE_LOOKBACK_DAYS', cat: 'comment_update', label: '回访天数 N', default: '3', commentOutWhenEmpty: false, desc: '在「指定单日」模式下填 0 表示仅回访今天；「范围窗口」模式下填 0 表示扫描全部本地历史微博。', type: 'number', min: 0 },
+    { key: 'COMMENT_UPDATE_MODE', cat: 'comment_update', label: '回访抓取策略', default: 'incremental', commentOutWhenEmpty: false, desc: '「增量早停」按时间倒序遇到已存评论即停，更省请求；「全量合并」完整重抓后去重合并。' },
+    { key: 'COMMENT_UPDATE_EARLY_STOP_COUNT', cat: 'comment_update', label: '早停连续已存在数', default: '20', commentOutWhenEmpty: false, desc: '在「增量早停」模式下，连续遇到多少条本地已存在的主评论后停止翻页（默认 20，对齐接口单页 count=20），填 0 表示不提前停止。', type: 'number', min: 0 },
+    { key: 'COMMENT_UPDATE_MIN_INTERVAL_HOURS', cat: 'comment_update', label: '同步最小冷却时间', default: '0', commentOutWhenEmpty: false, desc: '同一条微博两次评论更新之间至少间隔几小时，填 0 表示不限制（需启用数据库记录同步时间才生效）。', type: 'number', min: 0 },
+
+    // 5. 多媒体下载 (10)
+    { key: 'DOWNLOAD_ORIGINAL_IMAGES', cat: 'media', label: '原创 · 高清大图', default: 'true', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_ORIGINAL_VIDEOS', cat: 'media', label: '原创 · 超清视频', default: 'true', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_ORIGINAL_LIVEPHOTOS', cat: 'media', label: '原创 · Live Photo', default: 'true', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_ORIGINAL_AUDIOS', cat: 'media', label: '原创 · 语音音频', default: 'true', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_RETWEET_IMAGES', cat: 'media', label: '转发 · 图片', default: 'false', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_RETWEET_VIDEOS', cat: 'media', label: '转发 · 视频', default: 'false', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_RETWEET_LIVEPHOTOS', cat: 'media', label: '转发 · Live Photo', default: 'false', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_RETWEET_AUDIOS', cat: 'media', label: '转发 · 语音音频', default: 'false', commentOutWhenEmpty: false, type: 'bool' },
+    { key: 'DOWNLOAD_COMMENT_MEDIA', cat: 'media', label: '下载评论区媒体文件', default: 'false', commentOutWhenEmpty: false, desc: '保存评论中用户附带的图片或动图等媒体。', type: 'bool' },
+    { key: 'CONCURRENT_DOWNLOADS', cat: 'media', label: '媒体异步下载并发数', default: '10', commentOutWhenEmpty: false, desc: '数字越大越快，但对网络带宽与稳定性要求更高，推荐 10。', type: 'number', min: 1 },
+
+    // 6. 输出与数据库 (7)
+    { key: 'OUTPUT_DIR', cat: 'storage', label: '根输出文件夹', default: './output', commentOutWhenEmpty: false, desc: '支持相对路径（如 ./output）与绝对路径。', placeholder: './output' },
+    { key: 'SAVE_TYPES', cat: 'storage', label: '本地保存格式', default: 'csv,json,markdown', runtimeDefault: 'csv', commentOutWhenEmpty: false, desc: '可多选；全不选表示不保存任何本地文件格式。若原 .env 未写此项，运行时默认仅保存 csv。' },
+    { key: 'DB_TYPE', cat: 'storage', label: '关系型数据库类型', default: '', commentOutWhenEmpty: true, desc: '留空表示不启用数据库；推荐 sqlite（单文件零运维）。' },
+    { key: 'DB_URI', cat: 'storage', label: '数据库连接地址 / 路径', default: './output/weibo.sqlite', runtimeDefault: 'weibo.sqlite', commentOutWhenEmpty: false, desc: 'SQLite 默认随输出目录设为 OUTPUT_DIR/weibo.sqlite；MySQL / PG 填连接 URI。', placeholder: './output/weibo.sqlite', sensitive: true },
+    { key: 'DB_SSL', cat: 'storage', label: '显式 SSL 加密开关', default: '', commentOutWhenEmpty: true, desc: '留空表示自动识别 ssl-mode 参数或 CA 证书。' },
+    { key: 'DB_SSL_CA', cat: 'storage', label: 'SSL CA 证书路径', default: '', commentOutWhenEmpty: true, desc: '云数据库自签名或特定 CA 证书文件路径。', placeholder: './ca.pem' },
+    { key: 'DB_SSL_REJECT_UNAUTHORIZED', cat: 'storage', label: '严格校验证书合法性', default: 'true', runtimeDefault: 'true', commentOutWhenEmpty: false, commentWhenUnset: true, desc: '留空/注释时程序默认为 true；使用自签名证书链的云数据库请设为 false。', type: 'bool' },
+
+    // 7. 守护与通知 (13)
+    { key: 'DAEMON_MODE', cat: 'notify', label: '守护进程模式', default: 'false', commentOutWhenEmpty: false, desc: '开启后保持 Telegram 交互机器人常驻运行并执行定时任务。', type: 'bool' },
+    { key: 'SCHEDULE_CRAWL_TIME', cat: 'notify', label: '定时爬取时间', default: '', commentOutWhenEmpty: true, desc: '仅在开启「守护进程模式」时生效；填写北京时间 HH:MM，多个时间用英文逗号分隔。', type: 'time_list', placeholder: '00:30,12:00' },
+    { key: 'HTTP_PROXY', cat: 'notify', label: '全局 HTTP 代理', default: '', commentOutWhenEmpty: true, desc: '让机器人及通知请求走代理，如 http://127.0.0.1:7890。', placeholder: 'http://127.0.0.1:7890', sensitive: true },
+    { key: 'TELEGRAM_BOT_TOKEN', cat: 'notify', label: 'Bot Token', default: '', commentOutWhenEmpty: true, placeholder: '123456:ABC-DEF...', sensitive: true },
+    { key: 'TELEGRAM_CHAT_ID', cat: 'notify', label: 'Chat ID', default: '', commentOutWhenEmpty: true, placeholder: '例如 123456789 或 -100...', sensitive: true },
+    { key: 'TELEGRAM_API_BASE', cat: 'notify', label: 'API 反代地址', default: '', commentOutWhenEmpty: true, placeholder: 'https://api.telegram.org' },
+    { key: 'DINGTALK_WEBHOOK', cat: 'notify', label: 'Webhook URL', default: '', commentOutWhenEmpty: true, placeholder: 'https://oapi.dingtalk.com/robot/send?access_token=...', sensitive: true },
+    { key: 'DINGTALK_SECRET', cat: 'notify', label: '加签密钥 Secret', default: '', commentOutWhenEmpty: true, placeholder: 'SEC...', sensitive: true },
+    { key: 'WECHAT_WORK_WEBHOOK', cat: 'notify', label: 'Webhook URL', default: '', commentOutWhenEmpty: true, placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...', sensitive: true },
+    { key: 'FEISHU_WEBHOOK', cat: 'notify', label: '飞书 Webhook', default: '', commentOutWhenEmpty: true, placeholder: 'https://open.feishu.cn/open-apis/bot/v3/hook/...', sensitive: true },
+    { key: 'FEISHU_SECRET', cat: 'notify', label: '飞书签名密钥', default: '', commentOutWhenEmpty: true, placeholder: '可选', sensitive: true },
+    { key: 'LARK_WEBHOOK', cat: 'notify', label: 'Lark Webhook', default: '', commentOutWhenEmpty: true, placeholder: 'https://open.larksuite.com/open-apis/bot/v3/hook/...', sensitive: true },
+    { key: 'LARK_SECRET', cat: 'notify', label: 'Lark 签名密钥', default: '', commentOutWhenEmpty: true, placeholder: '可选', sensitive: true },
+
+    // 8. 任务后置扩展脚本 (5)
+    { key: 'POST_SCRIPT_COMMAND', cat: 'hook', label: '后置脚本路径或命令', default: '', commentOutWhenEmpty: true, desc: '支持 .py / .sh / .ps1 / .bat 脚本或完整 CLI 指令，留空表示不执行。', placeholder: 'rclone copy ./output onedrive:/weibo-backup' },
+    { key: 'POST_SCRIPT_TRIGGER', cat: 'hook', label: '触发策略条件', default: 'has_new_data', commentOutWhenEmpty: false, commentWhenUnset: true, desc: '决定在什么任务结果下执行后置脚本。' },
+    { key: 'POST_SCRIPT_WAIT', cat: 'hook', label: '同步等待执行完成', default: 'true', commentOutWhenEmpty: false, commentWhenUnset: true, desc: '开启后合并脚本摘要到最终通知；关闭则后台分离执行。', type: 'bool' },
+    { key: 'POST_SCRIPT_TIMEOUT', cat: 'hook', label: '同步执行超时', default: '10m', commentOutWhenEmpty: false, commentWhenUnset: true, desc: '超时将递归终止脚本进程树，支持 ms / s / m / h。', type: 'duration' },
+    { key: 'POST_SCRIPT_INHERIT_PROXY', cat: 'hook', label: '继承主程序代理', default: 'false', commentOutWhenEmpty: false, commentWhenUnset: true, desc: '默认剥离代理防内网 NAS/WebDAV 超时；上传海外网盘请开启。', type: 'bool' },
+  ];
+
+  const FIELD_MAP = Object.fromEntries(FIELDS.map(f => [f.key, f]));
+
+  // Alias map matching src/utils/envHelper.ts
+  const KEY_ALIASES = {
+    'SESSION_REFRESH_ENABLED': 'WEIBO_SESSION_REFRESH_ENABLED',
+    'SESSION_REFRESH_INTERVAL': 'WEIBO_SESSION_REFRESH_INTERVAL',
+    'SAVESTATE': 'WEIBO_SAVESTATE',
+  };
+
+  const SCRAPE_COMMENT_KEYS = new Set([
+    'MAX_COMMENTS_PER_POST',
+    'COMMENT_FLOW',
+    'MAX_SUB_COMMENTS_PER_COMMENT',
+    'COMMENT_CHUNKING_THRESHOLD',
+    'REQUEST_DELAY_MIN',
+    'REQUEST_DELAY_MAX',
+  ]);
+  const AUTO_UPDATE_KEYS = new Set([
+    'COMMENT_UPDATE_SCHEDULE_MODE',
+    'SCHEDULE_COMMENT_UPDATE_TIME',
+    'COMMENT_UPDATE_LOOKBACK_DAYS',
+    'COMMENT_UPDATE_LOOKBACK_MODE',
+    'COMMENT_UPDATE_MODE',
+    'COMMENT_UPDATE_EARLY_STOP_COUNT',
+    'COMMENT_UPDATE_MIN_INTERVAL_HOURS',
+  ]);
+
+  /* =========================================================
+   * 3. App State (pure memory — no localStorage for secrets)
+   * ========================================================= */
+  const state = {
+    values: {},
+    extraEntries: [],       // [{ key, value }] unknown keys from imported .env
+    sourceName: '.env.example',
+    sourceIsFile: false,
+    activeView: 'all',      // 'all' | 'modified' | category id
+    search: '',
+    feishuTab: 'feishu',    // 'feishu' | 'lark'
+    drawerTab: 'env',       // 'env' | 'diff'
+    drawerOpen: false,
+    optComments: true,
+    optCompact: false,
+    optExtras: true,
+    revealedSecrets: new Set(),
+    missingFromImport: new Set(), // keys absent from an imported real .env file
+    dbUriDrafts: {}, // transient per-DB_TYPE drafts (never persisted)
+    errors: {},
+    dirty: false,
+  };
+
+  function getDefaultSqliteUri(outputDir) {
+    const raw = String(outputDir || './output').trim() || './output';
+    if (/^[\\/]+$/.test(raw)) return `${raw[0]}weibo.sqlite`;
+    const sep = raw.includes('\\') && !raw.includes('/') ? '\\' : '/';
+    const trimmed = raw.replace(/[\\/]+$/, '');
+    return trimmed ? `${trimmed}${sep}weibo.sqlite` : './output/weibo.sqlite';
+  }
+
+  function getDbUriPlaceholder(dbType) {
+    if (dbType === 'mysql') return 'mysql://user:pass@localhost:3306/weibo';
+    if (dbType === 'postgres') return 'postgres://user:pass@localhost:5432/weibo';
+    return getDefaultSqliteUri(state.values.OUTPUT_DIR);
+  }
+
+  function getDbUriHelp(dbType) {
+    if (!dbType) return '当前未启用数据库，此路径在开启后生效。';
+    if (dbType === 'sqlite') return '本地 SQLite 单文件路径，程序会自动创建。支持相对路径或绝对路径';
+    return '支持标准连接 URI（自动兼容云厂商 ?ssl-mode=REQUIRED）。';
+  }
+
+  function resetValuesToDefault() {
+    state.values = {};
+    for (const f of FIELDS) state.values[f.key] = f.default;
+    state.extraEntries = [];
+    state.missingFromImport.clear();
+    state.dbUriDrafts = {};
+    state.sourceName = '.env.example';
+    state.sourceIsFile = false;
+    state.dirty = false;
+    if (state.activeView === 'missing') state.activeView = 'all';
+    recomputeErrors();
+  }
+
+  resetValuesToDefault();
+
+  /* =========================================================
+   * 4. Validation & Helpers
+   * ========================================================= */
+  function isValidDate(str) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
+    const [y, m, d] = str.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }
+
+  function isValidTimeList(str) {
+    const parts = str.split(',').map(s => s.trim()).filter(Boolean);
+    if (!parts.length) return true;
+    for (const p of parts) {
+      const m = p.match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return false;
+      const hh = Number(m[1]), mm = Number(m[2]);
+      if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return false;
+    }
+    return true;
+  }
+
+  function isValidDuration(str) {
+    const t = str.trim();
+    const m = t.match(/^(\d+(?:\.\d+)?)\s*(h|m|s|ms)?$/i);
+    if (!m) return false;
+    const n = parseFloat(m[1]);
+    if (!(n > 0)) return false;
+    if (!m[2] && n < 1000) return false;
+    return true;
+  }
+
+  function recomputeErrors() {
+    const errs = {};
+    const v = state.values;
+
+    if (!v.USER_ID_LIST.trim()) {
+      errs.USER_ID_LIST = '请填写至少一个目标 UID 或游标文件名。';
+    }
+    if (v.START_DATE && !isValidDate(v.START_DATE)) {
+      errs.START_DATE = '格式应为 YYYY-MM-DD。';
+    }
+    if (v.END_DATE && !isValidDate(v.END_DATE)) {
+      errs.END_DATE = '格式应为 YYYY-MM-DD。';
+    }
+    if (v.START_DATE && v.END_DATE && isValidDate(v.START_DATE) && isValidDate(v.END_DATE) && v.START_DATE > v.END_DATE) {
+      errs.END_DATE = '结束日期不能早于开始日期。';
+    }
+
+    for (const f of FIELDS) {
+      const val = (v[f.key] ?? '').trim();
+      if (f.type === 'duration' && val && !isValidDuration(val)) {
+        errs[f.key] = '请使用如 5m、12h、30s 或 ≥1000 的毫秒数。';
+      }
+      if (f.type === 'time_list' && val && !isValidTimeList(val)) {
+        errs[f.key] = '格式应为 HH:MM（24 小时制，多时间用英文逗号分隔）。';
+      }
+      if (f.type === 'number' && val !== '') {
+        if (!/^\d+$/.test(val)) errs[f.key] = '请输入非负整数。';
+        else if (f.min !== undefined && Number(val) < f.min) errs[f.key] = `数值不能小于 ${f.min}。`;
+      }
+      if (f.type === 'int' && val !== '' && !/^-?\d+$/.test(val)) {
+        errs[f.key] = '请输入有效整数。';
+      }
+    }
+
+    const dMin = parseInt(v.REQUEST_DELAY_MIN, 10);
+    const dMax = parseInt(v.REQUEST_DELAY_MAX, 10);
+    if (!isNaN(dMin) && !isNaN(dMax) && dMin > dMax) {
+      errs.REQUEST_DELAY_MAX = '延迟上限不能小于延迟下限。';
+    }
+
+    state.errors = errs;
+  }
+
+  function isModified(key) {
+    // Untouched keys that were absent/commented in an imported .env (including runtime fallbacks)
+    // should not be counted as user edits in the diff drawer until explicitly changed.
+    if (state.sourceIsFile && state.missingFromImport.has(key)) return false;
+    if (key === 'DB_URI') {
+      const curDbType = (state.values.DB_TYPE || '').trim().toLowerCase();
+      if (curDbType === 'mysql' || curDbType === 'postgres') {
+        return (state.values.DB_URI ?? '') !== '';
+      }
+    }
+    return (state.values[key] ?? '') !== (FIELD_MAP[key]?.default ?? '');
+  }
+
+  function getModifiedFields() {
+    return FIELDS.filter(f => isModified(f.key));
+  }
+
+  function getCategoryModCount(catId) {
+    return FIELDS.filter(f => f.cat === catId && isModified(f.key)).length;
+  }
+
+  function getCategoryErrorCount(catId) {
+    return FIELDS.filter(f => f.cat === catId && state.errors[f.key]).length;
+  }
+
+  function matchesSearch(f) {
+    const q = state.search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      f.key.toLowerCase().includes(q) ||
+      (f.label || '').toLowerCase().includes(q) ||
+      (f.desc || '').toLowerCase().includes(q)
+    );
+  }
+
+  let _forceShowField = false;
+
+  function isFilterView() {
+    return state.activeView === 'modified' || state.activeView === 'missing';
+  }
+
+  function isCategoryView() {
+    return CATEGORIES.some(c => c.id === state.activeView);
+  }
+
+  function shouldShowField(key) {
+    if (_forceShowField) return true;
+    const f = FIELD_MAP[key];
+    if (!f) return false;
+    if (state.activeView === 'modified' && !isModified(key)) return false;
+    if (state.activeView === 'missing' && !state.missingFromImport.has(key)) return false;
+    // On single-category views (no search), move missing/unconfigured keys into the grouped card below
+    if (isCategoryView() && !state.search.trim() && state.missingFromImport.has(key)) return false;
+    if (state.search.trim() && !matchesSearch(f)) return false;
+    return true;
+  }
+
+  function escHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function parseBool(val) {
+    return String(val).toLowerCase() === 'true' || String(val) === '1';
+  }
+
+  function getUserModeHint(val) {
+    const t = (val || '').trim();
+    if (!t) return '';
+    if (/\.txt$/i.test(t)) return '游标文件模式';
+    if (t.includes(',')) {
+      const count = t.split(',').map(s => s.trim()).filter(Boolean).length;
+      return `多账号 (${count} 个)`;
+    }
+    return '单账号模式';
+  }
+
+  function getSaveTypesSet() {
+    return new Set(
+      (state.values.SAVE_TYPES || '')
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean)
+    );
+  }
+
+  function showToast(msg, isError = false) {
+    const stack = document.getElementById('toastStack');
+    const el = document.createElement('div');
+    el.className = 'toast' + (isError ? ' is-error' : '');
+    el.textContent = msg;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.style.transition = 'opacity 200ms ease';
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 220);
+    }, 2600);
+  }
+
+  /* =========================================================
+   * 5. .env Parser & Generator
+   * ========================================================= */
+  function parseEnvContent(text, filename) {
+    const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/);
+    const isExample = /\.example$/i.test((filename || '').trim());
+    const nextValues = {};
+    for (const f of FIELDS) {
+      // For real .env imports, align omitted keys with src/config.ts runtime fallbacks
+      nextValues[f.key] = (!isExample && f.runtimeDefault !== undefined) ? f.runtimeDefault : f.default;
+    }
+    const extras = [];
+    const seenKeys = new Set();
+    const seenPriority = new Map();
+    const lowerEnumKeys = new Set([
+      'DB_TYPE', 'COMMENT_UPDATE_SCHEDULE_MODE', 'COMMENT_UPDATE_LOOKBACK_MODE',
+      'COMMENT_UPDATE_MODE', 'DATE_ORDER', 'POST_SCRIPT_TRIGGER', 'DB_SSL',
+    ]);
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) continue;
+
+      let key = trimmed.slice(0, eqIdx).trim();
+      if (key.startsWith('export ')) key = key.slice(7).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+
+      // Match dotenv quote/comment parsing: quoted values preserve '#' and ignore trailing inline comments
+      if (val.startsWith('"')) {
+        let end = -1;
+        for (let i = 1; i < val.length; i++) {
+          if (val[i] === '\\') { i++; continue; }
+          if (val[i] === '"') { end = i; break; }
+        }
+        if (end > -1) {
+          val = val.slice(1, end).replace(/\\([\\"])/g, '$1');
+        }
+      } else if (val.startsWith("'")) {
+        const end = val.indexOf("'", 1);
+        if (end > -1) {
+          val = val.slice(1, end);
+        }
+      } else {
+        const hashIdx = val.search(/(?:^|\s)#/);
+        if (hashIdx > -1) {
+          val = val.slice(0, hashIdx).trim();
+        }
+      }
+
+      const normUpper = key.toUpperCase();
+      let targetKey = null;
+      let priority = 0; // 2 = exact unprefixed match (wins over WEIBO_/alias matching src/config.ts), 1 = prefixed/alias
+      if (FIELD_MAP[normUpper]) {
+        targetKey = normUpper;
+        priority = 2;
+      } else if (KEY_ALIASES[normUpper]) {
+        targetKey = KEY_ALIASES[normUpper];
+        priority = 1;
+      } else if (normUpper.startsWith('WEIBO_') && FIELD_MAP[normUpper.slice(6)]) {
+        targetKey = normUpper.slice(6);
+        priority = 1;
+      }
+
+      if (targetKey) {
+        const prevPrio = seenPriority.get(targetKey) || 0;
+        if (priority > prevPrio) {
+          const f = FIELD_MAP[targetKey];
+          if (f.type === 'bool') {
+            nextValues[targetKey] = (val.toLowerCase() === 'true' || val === '1') ? 'true' : 'false';
+          } else if (targetKey === 'LOGIN_MODE') {
+            nextValues[targetKey] = val.trim().toUpperCase();
+          } else if (lowerEnumKeys.has(targetKey)) {
+            nextValues[targetKey] = val.trim().toLowerCase();
+          } else {
+            nextValues[targetKey] = val;
+          }
+          seenKeys.add(targetKey);
+          seenPriority.set(targetKey, priority);
+        }
+      } else {
+        extras.push({ key, value: val });
+      }
+    }
+
+    const missing = new Set();
+    if (!isExample) {
+      for (const f of FIELDS) {
+        if (!seenKeys.has(f.key)) {
+          missing.add(f.key);
+        }
+      }
+    }
+
+    const importedDbType = (nextValues.DB_TYPE || '').trim().toLowerCase();
+    if ((importedDbType === 'mysql' || importedDbType === 'postgres') && !seenKeys.has('DB_URI')) {
+      nextValues.DB_URI = '';
+    }
+
+    state.values = nextValues;
+    state.extraEntries = extras;
+    state.missingFromImport = missing;
+    state.dbUriDrafts = {};
+    state.sourceName = filename || '.env';
+    state.sourceIsFile = true;
+    state.dirty = false;
+    if (state.activeView === 'missing' && missing.size === 0) state.activeView = 'all';
+    recomputeErrors();
+    renderAll();
+
+    const loadedCount = seenKeys.size;
+    const parts = [`识别 ${loadedCount} 项`];
+    if (missing.size > 0) parts.push(`${missing.size} 项缺失或未配`);
+    if (extras.length > 0) parts.push(`保留 ${extras.length} 项自定义变量`);
+    showToast(`已导入 ${state.sourceName}（${parts.join('，')}）`);
+  }
+
+  function formatEnvValue(val) {
+    const raw = String(val ?? '').replace(/[\r\n]/g, '');
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    // Quote values containing '#' (so dotenv won't treat it as an inline comment), quotes, or leading/trailing whitespace
+    if (raw !== trimmed || raw.includes('#') || raw.includes('"')) {
+      return `"${raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+    }
+    return trimmed;
+  }
+
+  function formatEnvLine(key, value, commentOutWhenEmpty, compact) {
+    const f = FIELD_MAP[key];
+    const cleanVal = String(value ?? '').replace(/[\r\n]/g, '');
+    if (cleanVal.trim() === '') {
+      // Preserve explicitly cleared non-optional keys (like SAVE_TYPES=) so runtime doesn't fall back to default
+      if (compact && (commentOutWhenEmpty || !isModified(key))) return null;
+      return commentOutWhenEmpty ? `# ${key}=` : `${key}=`;
+    }
+    const serialized = formatEnvValue(cleanVal);
+    const isExampleTemplate = !state.sourceIsFile || /\.example$/i.test((state.sourceName || '').trim());
+    const hasCommentSource = parseBool(state.values.SCRAPE_COMMENTS) || parseBool(state.values.AUTO_UPDATE_COMMENTS);
+    const isDisabledParentChild =
+      (key === 'DB_URI' && !(state.values.DB_TYPE || '').trim()) ||
+      (SCRAPE_COMMENT_KEYS.has(key) && !hasCommentSource) ||
+      (AUTO_UPDATE_KEYS.has(key) && !parseBool(state.values.AUTO_UPDATE_COMMENTS));
+    const keepCommented = Boolean(
+      // Parent feature is disabled -> keep child options commented out so preview matches UI state
+      isDisabledParentChild ||
+      // Any key absent or commented out in an imported real .env stays commented until the user edits it (unless activeWhenMissing)
+      (state.sourceIsFile && !isExampleTemplate && state.missingFromImport.has(key) && !(f && f.activeWhenMissing)) ||
+      // On template defaults (or imported .env.example), optional commented defaults stay commented
+      (f && f.commentWhenUnset && isExampleTemplate && cleanVal.trim() === f.default)
+    );
+    if (keepCommented) {
+      return compact ? null : `# ${key}=${serialized}`;
+    }
+    return `${key}=${serialized}`;
+  }
+
+  function generateEnvString() {
+    const v = state.values;
+    const incComments = state.optComments;
+    const compact = state.optCompact;
+    const incExtras = state.optExtras;
+
+    const out = [];
+    let pendingSection = null;
+    const flushSection = () => {
+      if (!pendingSection) return;
+      if (out.length > 0 && out[out.length - 1] !== '') out.push('');
+      if (incComments) {
+        out.push('# ------------------------------------------');
+        out.push(`# ${pendingSection.num}. ${pendingSection.title}`);
+        out.push('# ------------------------------------------');
+      }
+      pendingSection = null;
+    };
+    const pushLine = (line) => { if (line !== null) { flushSection(); out.push(line); } };
+    const pushField = (key, note) => {
+      const f = FIELD_MAP[key];
+      const line = formatEnvLine(key, v[key], f.commentOutWhenEmpty, compact);
+      if (line === null) return;
+      flushSection();
+      if (incComments && note) out.push(`# ${note}`);
+      out.push(line);
+    };
+    const pushSection = (num, title) => {
+      pendingSection = { num, title };
+    };
+
+    if (incComments) {
+      out.push('# ==========================================');
+      out.push('# Weibo 爬虫系统全局配置文件 (.env)');
+      out.push('# 由 Weibo Backup 配置工作台生成');
+      out.push('# 请将此内容保存为 .env 文件');
+      out.push('# 提示：所有布尔值只能填写 true 或 false');
+      out.push('# ==========================================');
+    }
+
+    pushSection(1, '目标账号配置 (Target accounts)');
+    pushField('USER_ID_LIST', '目标账号（单 UID / 逗号分隔多 UID / .txt 游标文件）');
+
+    const dateHasContent = v.START_DATE || v.END_DATE || v.DATE_ORDER !== 'asc' || !compact;
+    if (dateHasContent) {
+      pushSection(2, '抓取时间跨度限制 (Date range filtering)');
+      pushField('START_DATE', '抓取起始日期（YYYY-MM-DD，留空则采用主页 Feed 模式）');
+      pushField('END_DATE', '抓取结束日期（可选，留空默认至当天）');
+      if (v.DATE_ORDER !== 'asc' || !compact) {
+        pushField('DATE_ORDER', '日期遍历顺序（asc 正序 / desc 倒序）');
+      }
+    }
+
+    pushSection(3, '登录与安全配置 (Login and security settings)');
+    pushField('LOGIN_MODE', '登录模式：TERMINAL_QR / BOT_NOTIFY / LOCAL_SYNC');
+    pushField('STATE_FILE', '会话凭证文件路径');
+    pushField('WEIBO_SAVESTATE', '微博登录态保持天数（默认 180）');
+    pushField('WEIBO_SESSION_REFRESH_ENABLED', '是否开启自动续期与心跳检查');
+    pushField('WEIBO_SESSION_REFRESH_INTERVAL', '守护模式下自动续期检查间隔（如 12h）');
+
+    pushSection(4, '机器人与通知配置 (Bot and Notification - Optional)');
+    pushField('DAEMON_MODE', '守护进程模式（仅VPS常驻Telegram机器人与定时任务时启用）');
+    pushField('SCHEDULE_CRAWL_TIME', '定时爬取时间（北京时间 HH:MM，逗号分隔）');
+    pushField('TELEGRAM_BOT_TOKEN', 'Telegram Bot Token');
+    pushField('TELEGRAM_CHAT_ID', 'Telegram Chat ID');
+    pushField('TELEGRAM_API_BASE', 'Telegram API 反代地址（可选）');
+    pushField('HTTP_PROXY', 'HTTP 网络代理（可选，如 http://127.0.0.1:7890）');
+    pushField('DINGTALK_WEBHOOK', '钉钉机器人 Webhook（可选）');
+    pushField('DINGTALK_SECRET', '钉钉加签密钥（可选）');
+    pushField('WECHAT_WORK_WEBHOOK', '企业微信群机器人 Webhook（可选）');
+    pushField('FEISHU_WEBHOOK', '飞书机器人 Webhook（可选）');
+    pushField('FEISHU_SECRET', '飞书签名密钥（可选）');
+    pushField('LARK_WEBHOOK', 'Lark 国际版机器人 Webhook（可选）');
+    pushField('LARK_SECRET', 'Lark 签名密钥（可选）');
+
+    pushSection(5, '抓取行为控制规则 (Scraping control rules)');
+    pushField('ONLY_ORIGINAL', '是否仅抓取原创微博');
+    pushField('SCRAPE_COMMENTS', '是否抓取微博评论区');
+    pushField('MAX_COMMENTS_PER_POST', '单条微博最大评论数（0 或负数表示不限）');
+    pushField('COMMENT_FLOW', '评论排序：0 按热度 / 1 按时间');
+    pushField('MAX_SUB_COMMENTS_PER_COMMENT', '单条主评最大楼中楼数（0 跟随主评上限）');
+    pushField('COMMENT_CHUNKING_THRESHOLD', '评论分批暂存阈值（0 关闭分批）');
+    pushField('REQUEST_DELAY_MIN', '评论请求随机延迟下限（毫秒）');
+    pushField('REQUEST_DELAY_MAX', '评论请求随机延迟上限（毫秒）');
+    if (incComments && (!compact || parseBool(v.AUTO_UPDATE_COMMENTS))) {
+      pushLine('# --- 旧微博评论区增量回访更新 ---');
+    }
+    pushField('AUTO_UPDATE_COMMENTS', '是否开启定时旧微博评论回访');
+    pushField('COMMENT_UPDATE_SCHEDULE_MODE', '回访调度模式：after_crawl / standalone');
+    pushField('SCHEDULE_COMMENT_UPDATE_TIME', '独立回访触发时间（HH:MM，逗号分隔）');
+    pushField('COMMENT_UPDATE_LOOKBACK_DAYS', '自动回访天数 N（exact_day 下 0 为仅今天，range 下 0 为全部历史）');
+    pushField('COMMENT_UPDATE_LOOKBACK_MODE', '回访窗口模式：exact_day / range');
+    pushField('COMMENT_UPDATE_MODE', '回访抓取策略：incremental / merge');
+    pushField('COMMENT_UPDATE_EARLY_STOP_COUNT', 'incremental 模式连续已存在早停数（默认 20，0 不早停）');
+    pushField('COMMENT_UPDATE_MIN_INTERVAL_HOURS', '单条微博评论同步最小冷却小时数（需启用数据库）');
+
+    pushSection(6, '多媒体下载控制开关 (Media download settings)');
+    pushField('DOWNLOAD_ORIGINAL_IMAGES', '原创微博高清大图');
+    pushField('DOWNLOAD_ORIGINAL_VIDEOS', '原创微博超清视频');
+    pushField('DOWNLOAD_ORIGINAL_LIVEPHOTOS', '原创微博 Live Photo');
+    pushField('DOWNLOAD_ORIGINAL_AUDIOS', '原创微博语音音频');
+    pushField('DOWNLOAD_RETWEET_IMAGES', '转发微博图片');
+    pushField('DOWNLOAD_RETWEET_VIDEOS', '转发微博视频');
+    pushField('DOWNLOAD_RETWEET_LIVEPHOTOS', '转发微博 Live Photo');
+    pushField('DOWNLOAD_RETWEET_AUDIOS', '转发微博语音音频');
+    pushField('DOWNLOAD_COMMENT_MEDIA', '评论区附带媒体文件');
+    pushField('CONCURRENT_DOWNLOADS', '媒体异步下载并发上限');
+
+    pushSection(7, '本地文件导出配置 (Local file export)');
+    pushField('OUTPUT_DIR', '爬取结果根输出目录');
+    pushField('SAVE_TYPES', '本地保存格式（csv,json,markdown 逗号分隔）');
+
+    pushSection(8, '数据库连接配置 (Database connection)');
+    pushField('DB_TYPE', '数据库类型：sqlite / mysql / postgres（留空不启用）');
+    pushField('DB_URI', '数据库连接路径或 URI');
+    pushField('DB_SSL', '显式 SSL 开关（留空自动识别）');
+    pushField('DB_SSL_CA', 'SSL CA 证书文件路径（可选）');
+    pushField('DB_SSL_REJECT_UNAUTHORIZED', '是否严格校验 SSL 证书（留空/注释默认 true，自签名建议设为 false）');
+
+    pushSection(9, '任务后置扩展脚本 (Post-task hook script)');
+    pushField('POST_SCRIPT_COMMAND', '任务结束后执行的脚本路径或命令');
+    pushField('POST_SCRIPT_TRIGGER', '触发策略：has_new_data / success / always / failure');
+    pushField('POST_SCRIPT_WAIT', '是否同步等待脚本执行完毕');
+    pushField('POST_SCRIPT_TIMEOUT', '同步等待最长超时时间（如 10m）');
+    pushField('POST_SCRIPT_INHERIT_PROXY', '外部脚本是否继承主程序代理变量');
+
+    if (incExtras && state.extraEntries.length > 0) {
+      pushSection(10, '导入保留的自定义变量 (Custom keys)');
+      for (const e of state.extraEntries) {
+        pushLine(`${e.key}=${formatEnvValue(e.value)}`);
+      }
+    }
+
+    return out.join('\n') + '\n';
+  }
+
+  function highlightEnv(text) {
+    return text.split('\n').map(line => {
+      if (/^#\s*(\d+\.|===|---)/.test(line)) {
+        return `<span class="tok-section">${escHtml(line)}</span>`;
+      }
+      if (line.trim().startsWith('#')) {
+        return `<span class="tok-comment">${escHtml(line)}</span>`;
+      }
+      const eq = line.indexOf('=');
+      if (eq > 0) {
+        const k = line.slice(0, eq);
+        const val = line.slice(eq + 1);
+        return `<span class="tok-key">${escHtml(k)}</span><span class="tok-eq">=</span><span class="tok-val">${escHtml(val)}</span>`;
+      }
+      return escHtml(line);
+    }).join('\n');
+  }
+
+  /* =========================================================
+   * 6. Reusable Control HTML Builders
+   * ========================================================= */
+  const MISSING_TYPES = [
+    {
+      id: 'fallback',
+      label: '沿用兜底',
+      title: '沿用兜底（与模板默认不同）',
+      desc: '原 .env 无此配置项，已按 src/config.ts 实际运行时默认值回填，确保导出后与当前运行行为一致。',
+    },
+    {
+      id: 'absent',
+      label: '原文件无此项',
+      title: '原文件无此项（默认显示）',
+      desc: '原 .env 中缺少这些配置项，当前按默认模板显示；未改动项导出时通常保持注释态（标注自动补全的关键迁移项除外）。',
+    },
+    {
+      id: 'unconfigured',
+      label: '未配置',
+      title: '未配置（可选项留空）',
+      desc: '这些可选项在原 .env 中留空或被注释，不影响基础运行，有需要时再填写即可。',
+    },
+  ];
+
+  function getMissingType(key) {
+    const f = FIELD_MAP[key];
+    if (!f) return 'absent';
+    if (f.runtimeDefault !== undefined) return 'fallback';
+    if (f.commentOutWhenEmpty && (state.values[key] ?? '').trim() === '') return 'unconfigured';
+    return 'absent';
+  }
+
+  function getMissingMeta(key) {
+    const f = FIELD_MAP[key];
+    const type = getMissingType(key);
+    if (type === 'fallback') {
+      return { label: '沿用兜底', tip: '原 .env 无此配置项，已按 src/config.ts 实际运行时兜底值显示；导出时保持注释态，运行仍按此值生效' };
+    }
+    if (type === 'unconfigured') {
+      return { label: '未配置', tip: '原 .env 未配置此可选项，当前留空' };
+    }
+    if (f && f.activeWhenMissing) {
+      return { label: '原文件无此项', tip: '原 .env 无此配置项；为平滑迁移，导出时将默认启用并写入此值' };
+    }
+    return { label: '原文件无此项', tip: '原 .env 无此配置项，当前按默认模板显示；未手动修改时导出保持注释态' };
+  }
+
+  function missingBadgeHtml(key) {
+    if (!state.missingFromImport.has(key)) return '';
+    const { label, tip } = getMissingMeta(key);
+    return `<span class="tag-badge is-missing" title="${escHtml(tip)}">${escHtml(label)}</span>`;
+  }
+
+  function fieldTitleHtml(key, extraBadge = '') {
+    const f = FIELD_MAP[key];
+    const mod = isModified(key);
+    return `
+      <div class="field-header">
+        <div class="field-title-line">
+          ${mod ? '<span class="mod-dot" title="已修改"></span>' : ''}
+          <label class="field-label" for="ctrl-${key}">${escHtml(f.label)}</label>
+          ${f.advanced ? '<span class="tag-badge">进阶</span>' : ''}
+          ${missingBadgeHtml(key)}
+          ${extraBadge}
+        </div>
+      </div>`;
+  }
+
+  const INLINE_LINKS = [
+    { term: '「守护进程模式」', key: 'DAEMON_MODE' },
+    { term: '「定时评论回访」', key: 'AUTO_UPDATE_COMMENTS' },
+    { term: '「独立时间」', key: 'COMMENT_UPDATE_SCHEDULE_MODE' },
+    { term: '「范围窗口」', key: 'COMMENT_UPDATE_LOOKBACK_MODE' },
+    { term: '「指定单日」', key: 'COMMENT_UPDATE_LOOKBACK_MODE' },
+    { term: '「增量早停」', key: 'COMMENT_UPDATE_MODE' },
+    { term: '「全量合并」', key: 'COMMENT_UPDATE_MODE' },
+    { term: '「仅原创微博」', key: 'ONLY_ORIGINAL' },
+  ];
+
+  function linkifyHelp(text, currentKey) {
+    if (!text) return '';
+    let html = escHtml(text);
+    for (const item of INLINE_LINKS) {
+      if (item.key === currentKey) continue;
+      if (!html.includes(item.term)) continue;
+      const targetField = FIELD_MAP[item.key];
+      const tip = targetField ? `点击跳转到「${targetField.label}」` : '点击跳转';
+      const replacement = `<button type="button" class="inline-ref-link" data-jump-key="${item.key}" title="${escHtml(tip)}">${escHtml(item.term)}</button>`;
+      html = html.split(item.term).join(replacement);
+    }
+    return html;
+  }
+
+  function fieldHelpAndErr(key, customHelp = null) {
+    const f = FIELD_MAP[key];
+    const help = customHelp !== null ? customHelp : (f.desc || '');
+    const err = state.errors[key];
+    return `
+      ${help ? `<p class="field-help">${linkifyHelp(help, key)}</p>` : ''}
+      ${err ? `<p class="field-error">${ICONS.warn}<span>${escHtml(err)}</span></p>` : ''}
+    `;
+  }
+
+  function renderTextField(key, opts = {}) {
+    if (!shouldShowField(key)) return '';
+    const f = FIELD_MAP[key];
+    const val = state.values[key] ?? '';
+    const mod = isModified(key);
+    const err = state.errors[key];
+    const isSecret = opts.secret !== undefined ? Boolean(opts.secret) : Boolean(f.sensitive);
+    const isRevealed = state.revealedSecrets.has(key);
+    const inputType = (isSecret && !isRevealed) ? 'password' : 'text';
+    const wrapClass = `input-wrap${isSecret ? ' has-eye' : ''}${opts.suffix ? ' has-suffix' : ''}`;
+    const presetsHtml = opts.presets ? `
+      <div class="preset-chips">
+        ${opts.presets.map(p => {
+          const pVal = typeof p === 'object' ? p.value : p;
+          const pLabel = typeof p === 'object' ? p.label : p;
+          const isText = typeof p === 'object' && p.isText;
+          return `<button type="button" class="chip-btn${isText ? ' is-text' : ''}${val === pVal ? ' active' : ''}" data-set-key="${key}" data-set-val="${escHtml(pVal)}">${escHtml(pLabel)}</button>`;
+        }).join('')}
+      </div>` : '';
+
+    return `
+      <div class="field-item${opts.span2 ? ' span-2' : ''}${mod ? ' is-modified' : ''}${err ? ' has-error' : ''}${opts.dimmed ? ' is-dimmed' : ''}" data-field-key="${key}">
+        ${fieldTitleHtml(key, opts.badge || '')}
+        <div class="input-row">
+          <div class="${wrapClass}">
+            <input
+              id="ctrl-${key}"
+              type="${inputType}"
+              class="text-input${opts.mono !== false && (f.type === 'duration' || f.type === 'time_list' || opts.mono) ? ' is-mono' : ''}"
+              data-key="${key}"
+              value="${escHtml(val)}"
+              placeholder="${escHtml(opts.placeholder ?? f.placeholder ?? '')}"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            ${opts.suffix ? `<span class="input-suffix">${escHtml(opts.suffix)}</span>` : ''}
+            ${isSecret ? `
+              <button type="button" class="icon-btn" data-toggle-secret="${key}" aria-label="${isRevealed ? '隐藏内容' : '显示内容'}" title="${isRevealed ? '隐藏' : '显示'}">
+                ${isRevealed ? ICONS.eyeOff : ICONS.eye}
+              </button>` : ''}
+          </div>
+          ${opts.clearable && val ? `<button type="button" class="clear-btn" data-set-key="${key}" data-set-val="">清空</button>` : ''}
+        </div>
+        ${presetsHtml}
+        ${fieldHelpAndErr(key, opts.help ?? null)}
+      </div>`;
+  }
+
+  function renderNumberField(key, opts = {}) {
+    if (!shouldShowField(key)) return '';
+    const f = FIELD_MAP[key];
+    const val = state.values[key] ?? '';
+    const mod = isModified(key);
+    const err = state.errors[key];
+    const presetsHtml = opts.presets ? `
+      <div class="preset-chips">
+        ${opts.presets.map(p => {
+          const pVal = typeof p === 'object' ? p.value : String(p);
+          const pLabel = typeof p === 'object' ? p.label : String(p);
+          return `<button type="button" class="chip-btn${val === pVal ? ' active' : ''}" data-set-key="${key}" data-set-val="${escHtml(pVal)}">${escHtml(pLabel)}</button>`;
+        }).join('')}
+      </div>` : '';
+
+    return `
+      <div class="field-item${opts.span2 ? ' span-2' : ''}${mod ? ' is-modified' : ''}${err ? ' has-error' : ''}${opts.dimmed ? ' is-dimmed' : ''}" data-field-key="${key}">
+        ${fieldTitleHtml(key, opts.badge || '')}
+        <div class="input-row">
+          <div class="input-wrap${opts.suffix ? ' has-suffix' : ''}">
+            <input
+              id="ctrl-${key}"
+              type="number"
+              class="number-input"
+              data-key="${key}"
+              value="${escHtml(val)}"
+              placeholder="${escHtml(opts.placeholder ?? f.placeholder ?? '')}"
+              ${f.min !== undefined ? `min="${f.min}"` : ''}
+              step="1"
+            />
+            ${opts.suffix ? `<span class="input-suffix">${escHtml(opts.suffix)}</span>` : ''}
+          </div>
+          ${opts.clearable && val ? `<button type="button" class="clear-btn" data-set-key="${key}" data-set-val="">清空</button>` : ''}
+        </div>
+        ${presetsHtml}
+        ${fieldHelpAndErr(key, opts.help ?? null)}
+      </div>`;
+  }
+
+  function renderDateField(key, opts = {}) {
+    if (!shouldShowField(key)) return '';
+    const val = state.values[key] ?? '';
+    const mod = isModified(key);
+    const err = state.errors[key];
+    return `
+      <div class="field-item${mod ? ' is-modified' : ''}${err ? ' has-error' : ''}${opts.dimmed ? ' is-dimmed' : ''}" data-field-key="${key}">
+        ${fieldTitleHtml(key, opts.badge || '')}
+        <div class="input-row">
+          <div class="input-wrap has-eye">
+            <input id="ctrl-${key}" type="text" class="text-input is-mono" data-key="${key}" value="${escHtml(val)}" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off" spellcheck="false" />
+            <input type="date" class="date-picker-native" data-date-picker-for="${key}" value="${escHtml(isValidDate(val) ? val : '')}" tabindex="-1" aria-hidden="true" />
+            <button type="button" class="icon-btn" data-open-date-picker="${key}" aria-label="打开日历选择日期" title="选择日期">
+              ${ICONS.calendar}
+            </button>
+          </div>
+          ${val ? `<button type="button" class="clear-btn" data-set-key="${key}" data-set-val="">清空</button>` : ''}
+        </div>
+        ${fieldHelpAndErr(key)}
+      </div>`;
+  }
+
+  function renderSwitchRow(key, opts = {}) {
+    if (!shouldShowField(key)) return '';
+    const f = FIELD_MAP[key];
+    const checked = parseBool(state.values[key]);
+    const mod = isModified(key);
+    return `
+      <div class="field-item is-switch-row${checked ? ' is-on' : ''}${opts.span2 ? ' span-2' : ''}${mod ? ' is-modified' : ''}${opts.dimmed ? ' is-dimmed' : ''}" data-field-key="${key}">
+        <div style="min-width:0; flex:1;">
+          <div class="field-title-line">
+            ${mod ? '<span class="mod-dot" title="已修改"></span>' : ''}
+            <span class="field-label">${escHtml(opts.label || f.label)}</span>
+            ${missingBadgeHtml(key)}
+            ${opts.badge || ''}
+          </div>
+          ${(opts.desc ?? f.desc) ? `<p class="field-help" style="margin-top:2px;">${linkifyHelp(opts.desc ?? f.desc, key)}</p>` : ''}
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked="${checked}" aria-label="${escHtml(f.label)}" data-toggle-bool="${key}">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>`;
+  }
+
+  function renderSegmentedField(key, options, opts = {}) {
+    if (!shouldShowField(key)) return '';
+    const val = state.values[key] ?? '';
+    const mod = isModified(key);
+    return `
+      <div class="field-item${opts.span2 ? ' span-2' : ''}${mod ? ' is-modified' : ''}${opts.dimmed ? ' is-dimmed' : ''}" data-field-key="${key}">
+        ${fieldTitleHtml(key, opts.badge || '')}
+        <div class="segmented" role="radiogroup">
+          ${options.map(o => `
+            <button type="button" class="seg-btn${val === o.value ? ' active' : ''}" role="radio" aria-checked="${val === o.value}" data-set-key="${key}" data-set-val="${escHtml(o.value)}">
+              ${escHtml(o.label)}
+            </button>`).join('')}
+        </div>
+        ${fieldHelpAndErr(key, opts.help ?? null)}
+      </div>`;
+  }
+
+  function renderOptionCards(key, options, opts = {}) {
+    if (!shouldShowField(key)) return '';
+    const val = state.values[key] ?? '';
+    const mod = isModified(key);
+    return `
+      <div class="field-item${opts.span2 ? ' span-2' : ''}${mod ? ' is-modified' : ''}${opts.dimmed ? ' is-dimmed' : ''}" data-field-key="${key}">
+        ${fieldTitleHtml(key, opts.badge || '')}
+        <div class="option-cards${opts.cols === 2 ? ' cols-2' : ''}">
+          ${options.map(o => {
+            const active = val === o.value;
+            return `
+              <button type="button" class="option-card${active ? ' active' : ''}" data-set-key="${key}" data-set-val="${escHtml(o.value)}">
+                <div class="option-card-top">
+                  <span class="option-card-title">${escHtml(o.label)}</span>
+                  <span class="option-card-check">${ICONS.check}</span>
+                </div>
+                <span class="option-card-desc">${escHtml(o.desc)}</span>
+              </button>`;
+          }).join('')}
+        </div>
+        ${fieldHelpAndErr(key, opts.help ?? null)}
+      </div>`;
+  }
+
+  /* =========================================================
+   * 7. Section Renderers (Thoughtful Multi-Column Design)
+   * ========================================================= */
+  function computeWarnings() {
+    const v = state.values;
+    const warns = [];
+    const onlyOrig = parseBool(v.ONLY_ORIGINAL);
+    const scrapeComments = parseBool(v.SCRAPE_COMMENTS);
+    const autoUpdate = parseBool(v.AUTO_UPDATE_COMMENTS);
+    const daemonOn = parseBool(v.DAEMON_MODE);
+    const refreshOn = parseBool(v.WEIBO_SESSION_REFRESH_ENABLED);
+    const dbType = (v.DB_TYPE || '').trim().toLowerCase();
+    const saveSet = getSaveTypesSet();
+    const hasTgToken = Boolean(v.TELEGRAM_BOT_TOKEN.trim());
+    const hasTgChat = Boolean(v.TELEGRAM_CHAT_ID.trim());
+
+    if (!v.START_DATE.trim() && v.END_DATE.trim()) {
+      warns.push({ key: 'START_DATE', msg: '未填写「开始日期」（当前为主页 Feed 模式），已填的「结束日期」不会生效。' });
+    }
+    if (v.LOGIN_MODE === 'BOT_NOTIFY' && (!hasTgToken || !hasTgChat)) {
+      warns.push({ key: 'TELEGRAM_BOT_TOKEN', msg: '已选「机器人推送」扫码，但 Telegram Bot Token 或 Chat ID 未填全，无法推送二维码。' });
+    }
+    if (daemonOn && !hasTgToken) {
+      warns.push({ key: 'TELEGRAM_BOT_TOKEN', msg: '已开启「守护进程模式」，但未填写 Telegram Bot Token，机器人与内置定时任务不会启动。' });
+    } else if (daemonOn && !hasTgChat) {
+      warns.push({ key: 'TELEGRAM_CHAT_ID', msg: '已开启「守护进程模式」，建议同时填写 Telegram Chat ID 以接收消息并校验权限。' });
+    }
+    if (autoUpdate && daemonOn && v.COMMENT_UPDATE_SCHEDULE_MODE === 'after_crawl' && !v.SCHEDULE_CRAWL_TIME.trim()) {
+      warns.push({ key: 'SCHEDULE_CRAWL_TIME', msg: '已开启「跟随主爬取」评论回访与守护模式，但尚未填写「定时爬取时间」，定时回访不会自动触发。' });
+    }
+    if (onlyOrig && ['DOWNLOAD_RETWEET_IMAGES', 'DOWNLOAD_RETWEET_VIDEOS', 'DOWNLOAD_RETWEET_LIVEPHOTOS', 'DOWNLOAD_RETWEET_AUDIOS'].some(k => parseBool(v[k]))) {
+      warns.push({ key: 'ONLY_ORIGINAL', msg: '已选「仅原创微博」，已开启的转发微博媒体下载开关不会生效。' });
+    }
+    if (parseBool(v.DOWNLOAD_COMMENT_MEDIA) && !scrapeComments && !autoUpdate) {
+      warns.push({ key: 'SCRAPE_COMMENTS', msg: '已开启「下载评论区媒体文件」，但「抓取微博评论区」和「定时评论回访」均未开启。' });
+    }
+    if (autoUpdate && !dbType && !saveSet.has('json')) {
+      warns.push({ key: 'SAVE_TYPES', msg: '已开启「定时评论回访」，但未启用数据库且导出格式不含 JSON，回访将找不到历史微博。' });
+    }
+    if (autoUpdate && !dbType && (parseInt(v.COMMENT_UPDATE_MIN_INTERVAL_HOURS, 10) || 0) > 0) {
+      warns.push({ key: 'DB_TYPE', msg: '未启用数据库，「同步最小冷却时间」不会生效。' });
+    }
+    if (autoUpdate && v.COMMENT_UPDATE_SCHEDULE_MODE === 'standalone' && !daemonOn) {
+      warns.push({ key: 'DAEMON_MODE', msg: '已选「独立时间」评论回访，但未开启「守护进程模式」，独立定时器不会启动。' });
+    }
+    if (!dbType && saveSet.size === 0) {
+      warns.push({ key: 'SAVE_TYPES', msg: '未启用数据库且未勾选任何本地保存格式，抓取结果将不会落盘。' });
+    }
+    if ((dbType === 'mysql' || dbType === 'postgres') && !v.DB_URI.trim()) {
+      warns.push({ key: 'DB_URI', msg: `已选择 ${dbType === 'mysql' ? 'MySQL' : 'PostgreSQL'}，请填写对应的数据库连接地址。` });
+    }
+    if (v.POST_SCRIPT_COMMAND.trim() && parseBool(v.POST_SCRIPT_INHERIT_PROXY) && !v.HTTP_PROXY.trim()) {
+      warns.push({ key: 'HTTP_PROXY', msg: '已开启后置脚本继承代理，但尚未配置全局 HTTP 代理。' });
+    }
+    return warns;
+  }
+
+  function renderTargetSection() {
+    const v = state.values;
+    const modeHint = getUserModeHint(v.USER_ID_LIST);
+    const rangeMode = Boolean(v.START_DATE.trim());
+    const content = [
+      renderTextField('USER_ID_LIST', {
+        span2: true,
+        mono: true,
+        badge: modeHint ? `<span class="tag-badge is-accent">${escHtml(modeHint)}</span>` : '',
+        presets: [
+          { label: 'userid.txt', value: 'userid.txt' },
+          { label: '单 UID 示例', value: '6634214154', isText: true },
+          { label: '多 UID 示例', value: '6634214154,2902408801', isText: true },
+        ],
+      }),
+      renderDateField('START_DATE'),
+      renderDateField('END_DATE', { dimmed: !rangeMode }),
+      renderSegmentedField('DATE_ORDER', [
+        { value: 'asc', label: '正序 (asc)' },
+        { value: 'desc', label: '倒序 (desc)' },
+      ], { span2: true, dimmed: !rangeMode }),
+    ].filter(Boolean).join('');
+
+    if (!content) return '';
+    const extraParts = [];
+    if (!state.search.trim() && !isFilterView()) {
+      extraParts.push(`
+        <div class="rule-preview" style="margin-top: 12px;">
+          ${ICONS.info}
+          <span>当前为：<strong>${rangeMode ? '增量 / 时间搜索模式' : '主页 Feed 模式'}</strong>${rangeMode ? `（${escHtml(v.START_DATE)} → ${escHtml(v.END_DATE || '当天')}）` : '（未填开始日期，结束日期与遍历顺序不生效）'}</span>
+        </div>`);
+      if (!rangeMode && v.END_DATE.trim()) {
+        extraParts.push(`
+          <div class="inline-callout" style="margin-top: 8px; align-items: center;">
+            ${ICONS.warn}
+            <span>未填写「开始日期」，已填写的「结束日期」在主页 Feed 模式下不会生效。</span>
+            <button type="button" class="btn btn-sm inline-callout-action" data-set-key="END_DATE" data-set-val="">清空结束日期</button>
+          </div>`);
+      }
+    }
+
+    return wrapCard('target', `<div class="fields-grid-2">${content}</div>${extraParts.join('')}`);
+  }
+
+  function renderAuthSection() {
+    const v = state.values;
+    const daemonOn = parseBool(v.DAEMON_MODE);
+    const refreshOff = !parseBool(v.WEIBO_SESSION_REFRESH_ENABLED);
+    const missingBotForQr = v.LOGIN_MODE === 'BOT_NOTIFY' && (!v.TELEGRAM_BOT_TOKEN.trim() || !v.TELEGRAM_CHAT_ID.trim());
+    const content = [
+      renderOptionCards('LOGIN_MODE', [
+        { value: 'TERMINAL_QR', label: '终端扫码', desc: 'CLI 打印字符二维码' },
+        { value: 'BOT_NOTIFY', label: '机器人推送', desc: '通过 Telegram 推送' },
+        { value: 'LOCAL_SYNC', label: '本地凭证', desc: '复用 state.json' },
+      ], { span2: true }),
+      renderTextField('STATE_FILE', { mono: true }),
+      renderNumberField('WEIBO_SAVESTATE', { suffix: '天', clearable: true }),
+      renderSwitchRow('WEIBO_SESSION_REFRESH_ENABLED', {
+        badge: !daemonOn ? '<span class="tag-badge">仅守护模式生效</span>' : '',
+      }),
+      renderTextField('WEIBO_SESSION_REFRESH_INTERVAL', {
+        presets: ['6h', '12h', '24h'],
+        mono: true,
+        dimmed: !daemonOn || refreshOff,
+      }),
+    ].filter(Boolean).join('');
+    if (!content) return '';
+    const notice = (!state.search.trim() && !isFilterView() && missingBotForQr) ? `
+      <div class="inline-callout" style="margin-top: 12px; align-items: center;">
+        ${ICONS.warn}
+        <span>已选「机器人推送」扫码，但 Telegram Bot Token 或 Chat ID 尚未填写完整。</span>
+        <button type="button" class="btn btn-sm inline-callout-action" data-jump-key="TELEGRAM_BOT_TOKEN">去填写</button>
+      </div>` : '';
+    return wrapCard('auth', `<div class="fields-grid-2">${content}</div>${notice}`);
+  }
+
+  function renderScrapeSection() {
+    const cOff = !parseBool(state.values.SCRAPE_COMMENTS) && !parseBool(state.values.AUTO_UPDATE_COMMENTS);
+    const content = [
+      renderSegmentedField('ONLY_ORIGINAL', [
+        { value: 'false', label: '原创 + 转发' },
+        { value: 'true', label: '仅原创微博' },
+      ], { span2: true }),
+      renderSwitchRow('SCRAPE_COMMENTS', { span2: true }),
+      renderNumberField('MAX_COMMENTS_PER_POST', {
+        suffix: '条',
+        dimmed: cOff,
+        presets: [{ label: '0 不限', value: '0' }, '20', '50', '200'],
+      }),
+      renderSegmentedField('COMMENT_FLOW', [
+        { value: '0', label: '0 · 按热度' },
+        { value: '1', label: '1 · 按时间' },
+      ], { dimmed: cOff }),
+      renderNumberField('MAX_SUB_COMMENTS_PER_COMMENT', {
+        suffix: '条',
+        dimmed: cOff,
+        presets: [{ label: '0 跟随', value: '0' }, '20', '50', '100'],
+      }),
+      renderNumberField('COMMENT_CHUNKING_THRESHOLD', {
+        suffix: '条',
+        dimmed: cOff,
+        presets: [{ label: '0 关闭', value: '0' }, '100', '200', '500'],
+      }),
+      renderNumberField('REQUEST_DELAY_MIN', { suffix: 'ms', dimmed: cOff }),
+      renderNumberField('REQUEST_DELAY_MAX', { suffix: 'ms', dimmed: cOff }),
+    ].filter(Boolean).join('');
+    if (!content) return '';
+    return wrapCard('scrape', `<div class="fields-grid-2">${content}</div>`);
+  }
+
+  function renderCommentUpdateSection() {
+    const v = state.values;
+    const on = parseBool(v.AUTO_UPDATE_COMMENTS);
+    const daemonOn = parseBool(v.DAEMON_MODE);
+    const isStandalone = v.COMMENT_UPDATE_SCHEDULE_MODE === 'standalone';
+    const schedActive = on && isStandalone && daemonOn;
+    const days = parseInt(v.COMMENT_UPDATE_LOOKBACK_DAYS, 10) || 0;
+    const noDb = !v.DB_TYPE;
+
+    const schedBadge = !on
+      ? '<span class="tag-badge">需开启评论回访</span>'
+      : !isStandalone
+        ? '<span class="tag-badge">需选独立模式</span>'
+        : !daemonOn
+          ? '<span class="tag-badge is-warn">需开启守护模式</span>'
+          : '<span class="tag-badge is-accent">生效中</span>';
+
+    let previewText = '';
+    if (v.COMMENT_UPDATE_LOOKBACK_MODE === 'exact_day') {
+      previewText = days === 0
+        ? '仅回访「今天」发布的微博'
+        : `仅回访正好「${days} 天前」那一天发布的微博（每天平滑滚动）`;
+    } else {
+      previewText = days === 0
+        ? '不限制天数，扫描全部本地历史微博'
+        : `回访「今天及过去 ${days} 天内」的全部微博`;
+    }
+
+    const content = [
+      renderSwitchRow('AUTO_UPDATE_COMMENTS', { span2: true }),
+      renderSegmentedField('COMMENT_UPDATE_SCHEDULE_MODE', [
+        { value: 'after_crawl', label: '紧跟主任务' },
+        { value: 'standalone', label: '独立时间' },
+      ], { dimmed: !on, help: '开启「守护进程模式」与「定时评论回访」后生效。' }),
+      renderTextField('SCHEDULE_COMMENT_UPDATE_TIME', {
+        mono: true,
+        clearable: true,
+        dimmed: !schedActive,
+        badge: schedBadge,
+        presets: ['02:00', '02:00,14:00'],
+        help: '需「守护进程模式」+「定时评论回访」+「独立时间」。北京时间 HH:MM。',
+      }),
+      renderSegmentedField('COMMENT_UPDATE_LOOKBACK_MODE', [
+        { value: 'range', label: '范围窗口' },
+        { value: 'exact_day', label: '指定单日' },
+      ], { dimmed: !on, help: '「范围窗口」回访过去 N 天；「指定单日」只回访 N 天前。' }),
+      renderNumberField('COMMENT_UPDATE_LOOKBACK_DAYS', {
+        suffix: '天',
+        dimmed: !on,
+        presets: ['0', '3', '7', '14', '30'],
+        help: '范围模式下 0 = 全部历史；单日模式下 0 = 仅今天。',
+      }),
+      renderSegmentedField('COMMENT_UPDATE_MODE', [
+        { value: 'incremental', label: '增量早停' },
+        { value: 'merge', label: '全量合并' },
+      ], { dimmed: !on, help: '「增量早停」遇已存即停更省量；「全量合并」完整重抓去重。' }),
+      renderNumberField('COMMENT_UPDATE_EARLY_STOP_COUNT', {
+        suffix: '条',
+        dimmed: !on || v.COMMENT_UPDATE_MODE !== 'incremental',
+        presets: ['0', '20', '50', '100'],
+        help: '连续遇多少条已存主评后停翻页（0 不早停）；调大时请同步调高单条上限。',
+      }),
+      renderNumberField('COMMENT_UPDATE_MIN_INTERVAL_HOURS', {
+        suffix: '小时',
+        span2: true,
+        dimmed: !on || noDb,
+        badge: noDb ? '<span class="tag-badge is-warn">需启用数据库</span>' : '',
+        presets: ['0', '6', '12', '24'],
+        help: '同一条微博两次更新的最小间隔，0 为不限（需启用数据库）。',
+      }),
+    ].filter(Boolean).join('');
+
+    if (!content) return '';
+
+    const notices = [];
+    if (!state.search.trim() && !isFilterView()) {
+      notices.push(`<div class="rule-preview" style="margin-top:8px; padding:6px 10px;">${ICONS.info}<span>${escHtml(previewText)}</span></div>`);
+      if (on && isStandalone && !daemonOn) {
+        notices.push(`
+          <div class="inline-callout" style="margin-top:10px; align-items:center;">
+            ${ICONS.warn}
+            <span>当前为单次运行模式，未开启守护进程，独立回访定时器不会启动。</span>
+            <button type="button" class="btn btn-sm inline-callout-action" data-set-key="DAEMON_MODE" data-set-val="true">一键开启守护模式</button>
+          </div>`);
+      }
+      if (on && noDb && !getSaveTypesSet().has('json')) {
+        notices.push(`
+          <div class="inline-callout" style="margin-top:10px; align-items:center;">
+            ${ICONS.warn}
+            <span>未启用数据库且导出格式不含 <strong>JSON</strong>，评论回访将找不到任何历史微博。</span>
+            <button type="button" class="btn btn-sm inline-callout-action" data-set-key="DB_TYPE" data-set-val="sqlite">一键启用 SQLite</button>
+          </div>`);
+      } else if (on && noDb) {
+        notices.push(`
+          <div class="inline-callout" style="margin-top:10px; align-items:center;">
+            ${ICONS.warn}
+            <span>建议同时启用 <strong>SQLite 数据库</strong>，可显著提升回访筛选速度并支持冷却时间记录。</span>
+            <button type="button" class="btn btn-sm inline-callout-action" data-set-key="DB_TYPE" data-set-val="sqlite">一键启用 SQLite</button>
+          </div>`);
+      }
+    }
+    return wrapCard('comment_update', `<div class="fields-grid-2 is-compact">${content}</div>${notices.join('')}`);
+  }
+
+  function renderMediaSection() {
+    const rows = [
+      { title: '高清大图', sub: '含多图与长图', orig: 'DOWNLOAD_ORIGINAL_IMAGES', ret: 'DOWNLOAD_RETWEET_IMAGES' },
+      { title: '超清原画视频', sub: '自动优选最高清晰度', orig: 'DOWNLOAD_ORIGINAL_VIDEOS', ret: 'DOWNLOAD_RETWEET_VIDEOS' },
+      { title: 'Live Photo 实况', sub: '封面图 + .mov 动态源', orig: 'DOWNLOAD_ORIGINAL_LIVEPHOTOS', ret: 'DOWNLOAD_RETWEET_LIVEPHOTOS' },
+      { title: '语音 / 音频', sub: '微博音频文件', orig: 'DOWNLOAD_ORIGINAL_AUDIOS', ret: 'DOWNLOAD_RETWEET_AUDIOS' },
+    ];
+
+    const visibleRows = rows.filter(r => shouldShowField(r.orig) || shouldShowField(r.ret));
+    const showCommentMedia = shouldShowField('DOWNLOAD_COMMENT_MEDIA');
+    const showConcurrency = shouldShowField('CONCURRENT_DOWNLOADS');
+    if (!visibleRows.length && !showCommentMedia && !showConcurrency) return '';
+
+    const onlyOrig = parseBool(state.values.ONLY_ORIGINAL);
+    const noCommentSource = !parseBool(state.values.SCRAPE_COMMENTS) && !parseBool(state.values.AUTO_UPDATE_COMMENTS);
+    const anyRetweetMediaOn = ['DOWNLOAD_RETWEET_IMAGES', 'DOWNLOAD_RETWEET_VIDEOS', 'DOWNLOAD_RETWEET_LIVEPHOTOS', 'DOWNLOAD_RETWEET_AUDIOS'].some(k => parseBool(state.values[k]));
+
+    const matrixHtml = visibleRows.length ? `
+      <div class="media-matrix">
+        <div class="media-row is-head">
+          <div class="media-cell">媒体类型</div>
+          <div class="media-cell is-center">原创微博</div>
+          <div class="media-cell is-center">转发微博${onlyOrig ? ' · 已跳过' : ''}</div>
+        </div>
+        ${visibleRows.map(r => {
+          const origOn = parseBool(state.values[r.orig]);
+          const retOn = parseBool(state.values[r.ret]);
+          const origMod = isModified(r.orig);
+          const retMod = isModified(r.ret);
+          const origMiss = state.missingFromImport.has(r.orig);
+          const retMiss = state.missingFromImport.has(r.ret);
+          return `
+            <div class="media-row">
+              <div class="media-cell">
+                <div>
+                  <div class="media-row-title">${escHtml(r.title)}</div>
+                  <div class="media-row-sub">${escHtml(r.sub)}</div>
+                </div>
+              </div>
+              <div class="media-cell is-center media-toggle-cell"${shouldShowField(r.orig) ? ` data-tooltip-key="${r.orig}"` : ''}>
+                ${shouldShowField(r.orig) ? `
+                  <button type="button" class="switch" role="switch" aria-checked="${origOn}" aria-label="原创${escHtml(r.title)}" data-toggle-bool="${r.orig}">
+                    <span class="switch-thumb"></span>
+                  </button>
+                  ${(origMod || origMiss) ? `<span class="media-cell-key${origMiss && !origMod ? ' is-missing' : ''}" style="${origMod ? 'color:var(--color-accent);font-weight:600;' : ''}">${origMod ? '● 已改' : '无此项'}</span>` : ''}
+                ` : ''}
+              </div>
+              <div class="media-cell is-center media-toggle-cell${onlyOrig ? ' is-dimmed' : ''}"${shouldShowField(r.ret) ? ` data-tooltip-key="${r.ret}"` : ''}>
+                ${shouldShowField(r.ret) ? `
+                  <button type="button" class="switch" role="switch" aria-checked="${retOn}" aria-label="转发${escHtml(r.title)}" data-toggle-bool="${r.ret}">
+                    <span class="switch-thumb"></span>
+                  </button>
+                  ${(retMod || retMiss) ? `<span class="media-cell-key${retMiss && !retMod ? ' is-missing' : ''}" style="${retMod ? 'color:var(--color-accent);font-weight:600;' : ''}">${retMod ? '● 已改' : '无此项'}</span>` : ''}
+                ` : ''}
+              </div>
+            </div>`;
+        }).join('')}
+      </div>` : '';
+
+    const concVal = Math.max(1, Math.min(30, parseInt(state.values.CONCURRENT_DOWNLOADS, 10) || 10));
+    const footerHtml = (showCommentMedia || showConcurrency) ? `
+      <div class="media-footer-row">
+        <div>${showCommentMedia ? renderSwitchRow('DOWNLOAD_COMMENT_MEDIA', {
+          dimmed: noCommentSource,
+          badge: noCommentSource ? '<span class="tag-badge">未开启抓评/回访</span>' : '',
+        }) : ''}</div>
+        <div>
+          ${showConcurrency ? `
+            <div class="field-item${isModified('CONCURRENT_DOWNLOADS') ? ' is-modified' : ''}" data-field-key="CONCURRENT_DOWNLOADS">
+              ${fieldTitleHtml('CONCURRENT_DOWNLOADS')}
+              <div class="range-row">
+                <input type="range" class="range-slider" min="1" max="30" value="${concVal}" data-sync-range="CONCURRENT_DOWNLOADS" aria-label="媒体并发数滑块" />
+                <div class="input-wrap has-suffix" style="width:94px; flex:none;">
+                  <input id="ctrl-CONCURRENT_DOWNLOADS" type="number" class="number-input" min="1" step="1" data-key="CONCURRENT_DOWNLOADS" value="${escHtml(state.values.CONCURRENT_DOWNLOADS)}" />
+                  <span class="input-suffix">线程</span>
+                </div>
+              </div>
+              ${fieldHelpAndErr('CONCURRENT_DOWNLOADS')}
+            </div>` : ''}
+        </div>
+      </div>` : '';
+
+    const retweetNote = (!state.search.trim() && !isFilterView() && onlyOrig && anyRetweetMediaOn) ? `
+      <div class="inline-callout" style="margin-top: 12px; align-items: center;">
+        ${ICONS.warn}
+        <span>已选「仅原创微博」，已开启的转发微博媒体下载开关不会生效。</span>
+        <button type="button" class="btn btn-sm inline-callout-action" data-media-batch="ret-off">一键关闭转发下载</button>
+      </div>` : '';
+
+    const batchBtns = `
+      <button type="button" class="btn btn-sm" data-media-batch="orig-on">原创全开</button>
+      <button type="button" class="btn btn-sm" data-media-batch="ret-off">转发全关</button>
+      <button type="button" class="btn btn-sm" data-media-batch="all-on">全部开启</button>
+    `;
+
+    return wrapCard('media', matrixHtml + footerHtml + retweetNote, batchBtns);
+  }
+
+  function renderStorageSection() {
+    const v = state.values;
+    const dbType = (v.DB_TYPE || '').trim().toLowerCase();
+    const isRemoteDb = dbType === 'mysql' || dbType === 'postgres';
+    const saveSet = getSaveTypesSet();
+
+    const saveFormats = [
+      { value: 'csv', label: 'CSV 表格', desc: '按年月生成 posts.csv，适合 Excel 筛选' },
+      { value: 'json', label: 'JSON 原始归档', desc: '保存完整结构化数据，便于二次开发' },
+      { value: 'markdown', label: 'Markdown 日报', desc: '按天归档含本地媒体与层级评论' },
+    ];
+
+    const showSaveTypes = shouldShowField('SAVE_TYPES');
+    const saveTypesHtml = showSaveTypes ? `
+      <div class="field-item${isModified('SAVE_TYPES') ? ' is-modified' : ''}" data-field-key="SAVE_TYPES">
+        ${fieldTitleHtml('SAVE_TYPES')}
+        <div class="option-cards">
+          ${saveFormats.map(o => {
+            const active = saveSet.has(o.value);
+            return `
+              <button type="button" class="option-card is-multi${active ? ' active' : ''}" data-toggle-save-type="${o.value}">
+                <div class="option-card-top">
+                  <span class="option-card-title">${escHtml(o.label)}</span>
+                  <span class="option-card-check">${ICONS.check}</span>
+                </div>
+                <span class="option-card-desc">${escHtml(o.desc)}</span>
+              </button>`;
+          }).join('')}
+        </div>
+        ${fieldHelpAndErr('SAVE_TYPES')}
+      </div>` : '';
+
+    const dbPlaceholder = getDbUriPlaceholder(dbType);
+    const dbHelp = getDbUriHelp(dbType);
+
+    const topGrid = [
+      renderTextField('OUTPUT_DIR', { mono: true, presets: ['./output', './weibo-output'] }),
+      renderSegmentedField('DB_TYPE', [
+        { value: '', label: '不启用' },
+        { value: 'sqlite', label: 'SQLite' },
+        { value: 'mysql', label: 'MySQL' },
+        { value: 'postgres', label: 'PostgreSQL' },
+      ]),
+    ].filter(Boolean).join('');
+
+    const dbFields = [
+      renderTextField('DB_URI', {
+        mono: true,
+        secret: isRemoteDb,
+        dimmed: !dbType,
+        placeholder: dbPlaceholder,
+        help: dbHelp,
+        span2: !isRemoteDb,
+      }),
+      ...(isRemoteDb || state.search.trim() || isFilterView() ? [
+        renderSegmentedField('DB_SSL', [
+          { value: '', label: '自动识别' },
+          { value: 'true', label: '强制开启' },
+          { value: 'false', label: '强制关闭' },
+        ], { dimmed: !isRemoteDb }),
+        renderTextField('DB_SSL_CA', { mono: true, clearable: true, dimmed: !isRemoteDb }),
+        renderSwitchRow('DB_SSL_REJECT_UNAUTHORIZED', { dimmed: !isRemoteDb, span2: true }),
+      ] : []),
+    ].filter(Boolean).join('');
+
+    if (!topGrid && !saveTypesHtml && !dbFields) return '';
+    const noSinkWarn = (!state.search.trim() && !isFilterView() && !dbType && saveSet.size === 0) ? `
+      <div class="inline-callout" style="margin-top: 12px; align-items: center;">
+        ${ICONS.warn}
+        <span>既未启用数据库也未勾选任何本地保存格式，抓取到的内容不会保存到磁盘。</span>
+        <button type="button" class="btn btn-sm inline-callout-action" data-set-key="DB_TYPE" data-set-val="sqlite">一键启用 SQLite</button>
+      </div>` : '';
+    return wrapCard('storage', `
+      <div class="fields-grid-1">
+        ${topGrid ? `<div class="fields-grid-2">${topGrid}</div>` : ''}
+        ${saveTypesHtml}
+        ${dbFields ? `<div class="fields-grid-2" style="padding-top:12px; border-top:1px solid var(--color-rule);">${dbFields}</div>` : ''}
+      </div>
+      ${noSinkWarn}
+    `);
+  }
+
+  function renderNotifySection() {
+    const v = state.values;
+    const daemonOff = !parseBool(v.DAEMON_MODE);
+    const topItems = [
+      renderSwitchRow('DAEMON_MODE'),
+      renderTextField('SCHEDULE_CRAWL_TIME', {
+        mono: true,
+        clearable: true,
+        dimmed: daemonOff,
+        badge: daemonOff ? '<span class="tag-badge">需先开启守护</span>' : '<span class="tag-badge is-accent">已启用</span>',
+        presets: ['00:30', '00:30,12:00', '00:30,12:00,18:30'],
+      }),
+      renderTextField('HTTP_PROXY', { mono: true, clearable: true, span2: true, presets: ['http://127.0.0.1:7890', 'http://127.0.0.1:10809'] }),
+    ].filter(Boolean).join('');
+
+    const tgFields = [
+      renderTextField('TELEGRAM_BOT_TOKEN', { mono: true }),
+      renderTextField('TELEGRAM_CHAT_ID', { mono: true }),
+      renderTextField('TELEGRAM_API_BASE', { mono: true, clearable: true, presets: ['https://api.telegram.org'] }),
+    ].filter(Boolean).join('');
+    const tgOn = Boolean(v.TELEGRAM_BOT_TOKEN.trim() && v.TELEGRAM_CHAT_ID.trim());
+
+    const dtFields = [
+      renderTextField('DINGTALK_WEBHOOK', { mono: true }),
+      renderTextField('DINGTALK_SECRET', { mono: true }),
+    ].filter(Boolean).join('');
+    const dtOn = Boolean(v.DINGTALK_WEBHOOK.trim());
+
+    const wcFields = [
+      renderTextField('WECHAT_WORK_WEBHOOK', { mono: true }),
+    ].filter(Boolean).join('');
+    const wcOn = Boolean(v.WECHAT_WORK_WEBHOOK.trim());
+
+    const fsFields = [
+      renderTextField('FEISHU_WEBHOOK', { mono: true }),
+      renderTextField('FEISHU_SECRET', { mono: true }),
+    ].filter(Boolean).join('');
+    const lkFields = [
+      renderTextField('LARK_WEBHOOK', { mono: true }),
+      renderTextField('LARK_SECRET', { mono: true }),
+    ].filter(Boolean).join('');
+    const fsOn = Boolean(v.FEISHU_WEBHOOK.trim() || v.LARK_WEBHOOK.trim());
+
+    const forceShowBothFeishu = Boolean(state.search.trim() || isFilterView());
+    const feishuBody = forceShowBothFeishu
+      ? fsFields + lkFields
+      : (state.feishuTab === 'feishu' ? fsFields : lkFields);
+
+    const channels = [
+      tgFields ? `
+        <div class="channel-panel">
+          <div class="channel-head">
+            <div class="channel-name-wrap">
+              <span class="channel-dot${tgOn ? ' is-configured' : ''}"></span>
+              <span class="channel-name">Telegram 机器人</span>
+            </div>
+            <span class="tag-badge${tgOn ? ' is-accent' : ''}">${tgOn ? '已配置' : '未配置'}</span>
+          </div>
+          ${tgFields}
+        </div>` : '',
+      dtFields ? `
+        <div class="channel-panel">
+          <div class="channel-head">
+            <div class="channel-name-wrap">
+              <span class="channel-dot${dtOn ? ' is-configured' : ''}"></span>
+              <span class="channel-name">钉钉 DingTalk</span>
+            </div>
+            <span class="tag-badge${dtOn ? ' is-accent' : ''}">${dtOn ? '已配置' : '未配置'}</span>
+          </div>
+          ${dtFields}
+        </div>` : '',
+      wcFields ? `
+        <div class="channel-panel">
+          <div class="channel-head">
+            <div class="channel-name-wrap">
+              <span class="channel-dot${wcOn ? ' is-configured' : ''}"></span>
+              <span class="channel-name">企业微信群机器人</span>
+            </div>
+            <span class="tag-badge${wcOn ? ' is-accent' : ''}">${wcOn ? '已配置' : '未配置'}</span>
+          </div>
+          ${wcFields}
+        </div>` : '',
+      (fsFields || lkFields) ? `
+        <div class="channel-panel">
+          <div class="channel-head">
+            <div class="channel-name-wrap">
+              <span class="channel-dot${fsOn ? ' is-configured' : ''}"></span>
+              <span class="channel-name">飞书 / Lark</span>
+            </div>
+            ${forceShowBothFeishu ? '' : `
+              <div class="mini-tabs">
+                <button type="button" class="mini-tab${state.feishuTab === 'feishu' ? ' active' : ''}" data-feishu-tab="feishu">飞书国内${v.FEISHU_WEBHOOK.trim() ? ' ●' : ''}</button>
+                <button type="button" class="mini-tab${state.feishuTab === 'lark' ? ' active' : ''}" data-feishu-tab="lark">Lark 国际${v.LARK_WEBHOOK.trim() ? ' ●' : ''}</button>
+              </div>`}
+          </div>
+          ${feishuBody}
+        </div>` : '',
+    ].filter(Boolean).join('');
+
+    if (!topItems && !channels) return '';
+    const daemonWarn = (!state.search.trim() && !isFilterView() && !daemonOff && !v.TELEGRAM_BOT_TOKEN.trim()) ? `
+      <div class="inline-callout" style="margin-top: 12px; align-items: center;">
+        ${ICONS.warn}
+        <span>已开启「守护进程模式」，但未填写 <strong>Telegram Bot Token</strong>，机器人交互与内置定时任务不会启动。</span>
+        <button type="button" class="btn btn-sm inline-callout-action" data-jump-key="TELEGRAM_BOT_TOKEN">去填写</button>
+      </div>` : '';
+    return wrapCard('notify', `
+      ${topItems ? `<div class="fields-grid-2">${topItems}</div>` : ''}
+      ${daemonWarn}
+      ${channels ? `<div class="channels-grid">${channels}</div>` : ''}
+    `);
+  }
+
+  function renderHookSection() {
+    const cmdEmpty = !state.values.POST_SCRIPT_COMMAND.trim();
+    const waitOff = !parseBool(state.values.POST_SCRIPT_WAIT);
+    const content = [
+      renderTextField('POST_SCRIPT_COMMAND', {
+        span2: true,
+        mono: true,
+        clearable: true,
+        presets: [
+          { label: '示例 Python 脚本', value: 'scripts/post_hook_example.py', isText: true },
+          { label: 'rclone 同步', value: 'rclone copy ./output onedrive:/weibo-backup', isText: true },
+          { label: 'bash 脚本', value: 'bash /opt/scripts/backup.sh', isText: true },
+        ],
+      }),
+      renderOptionCards('POST_SCRIPT_TRIGGER', [
+        { value: 'has_new_data', label: '有新数据 (has_new_data)', desc: '推荐，仅当新增微博或媒体时执行' },
+        { value: 'success', label: '运行成功 (success)', desc: '无论是否有新增内容均执行' },
+        { value: 'always', label: '始终执行 (always)', desc: '成功或异常结束都无条件触发' },
+        { value: 'failure', label: '仅异常时 (failure)', desc: '出错或会话过期时告警重连' },
+      ], { cols: 2, span2: true, dimmed: cmdEmpty }),
+      renderSwitchRow('POST_SCRIPT_WAIT', { dimmed: cmdEmpty }),
+      renderSwitchRow('POST_SCRIPT_INHERIT_PROXY', { dimmed: cmdEmpty }),
+      renderTextField('POST_SCRIPT_TIMEOUT', { mono: true, presets: ['5m', '10m', '30m', '1h'], dimmed: cmdEmpty || waitOff, span2: true }),
+    ].filter(Boolean).join('');
+
+    if (!content) return '';
+    const proxyTip = (!state.search.trim() && !isFilterView() && !cmdEmpty && parseBool(state.values.POST_SCRIPT_INHERIT_PROXY) && !state.values.HTTP_PROXY.trim()) ? `
+      <div class="inline-callout is-info" style="margin-top: 12px; align-items: center;">
+        ${ICONS.info}
+        <span>已开启继承代理，但当前未配置全局 HTTP 代理。</span>
+        <button type="button" class="btn btn-sm inline-callout-action" data-jump-key="HTTP_PROXY">去配置代理</button>
+      </div>` : '';
+    return wrapCard('hook', `<div class="fields-grid-2">${content}</div>${proxyTip}`);
+  }
+
+  function wrapCard(catId, bodyHtml, extraActions = '') {
+    const cat = CATEGORIES.find(c => c.id === catId);
+    const modCount = getCategoryModCount(catId);
+    const spanClass = (state.activeView !== 'all' && !isFilterView()) || cat.span2 ? ' span-2' : '';
+    return `
+      <section class="section-card${spanClass}" id="sec-${catId}">
+        <div class="section-head">
+          <div class="section-head-left">
+            <div class="section-icon">${ICONS[cat.icon]}</div>
+            <div>
+              <h3 class="section-title">${escHtml(cat.title)}</h3>
+              <p class="section-desc">${escHtml(cat.desc)}</p>
+            </div>
+          </div>
+          <div class="section-actions">
+            ${modCount > 0 ? `<span class="tag-badge is-accent">已改 ${modCount} 项</span>` : ''}
+            ${extraActions}
+          </div>
+        </div>
+        ${bodyHtml}
+      </section>`;
+  }
+
+  function renderExtrasCard() {
+    if (!state.extraEntries.length || state.search.trim() || isFilterView()) return '';
+    if (state.activeView !== 'all') return '';
+    return `
+      <section class="section-card span-2">
+        <div class="section-head">
+          <div class="section-head-left">
+            <div class="section-icon">${ICONS.diff}</div>
+            <div>
+              <h3 class="section-title">导入文件中的其他自定义变量</h3>
+              <p class="section-desc">这些变量不在标准模板中，导出时可勾选「保留自定义变量」一并写回</p>
+            </div>
+          </div>
+          <span class="tag-badge">${state.extraEntries.length} 项</span>
+        </div>
+        <div class="extra-keys-list">
+          ${state.extraEntries.map((e, i) => `
+            <div class="extra-key-row">
+              <span><strong>${escHtml(e.key)}</strong>=${escHtml(e.value)}</span>
+              <button type="button" class="btn btn-danger-ghost btn-sm" data-remove-extra="${i}">移除</button>
+            </div>`).join('')}
+        </div>
+      </section>`;
+  }
+
+  /* =========================================================
+   * 8. Full Render Pipeline
+   * ========================================================= */
+  function renderNav() {
+    const modTotal = getModifiedFields().length;
+    const missTotal = state.missingFromImport.size;
+    const viewNav = document.getElementById('viewNav');
+    viewNav.innerHTML = `
+      <li>
+        <button type="button" class="nav-btn${state.activeView === 'all' ? ' active' : ''}" data-view="all">
+          ${ICONS.grid}
+          <span class="nav-label">全部配置总览</span>
+          <span class="nav-badge">${FIELDS.length}</span>
+        </button>
+      </li>
+      <li>
+        <button type="button" class="nav-btn${state.activeView === 'modified' ? ' active' : ''}" data-view="modified">
+          ${ICONS.diff}
+          <span class="nav-label">仅看已改动项</span>
+          <span class="nav-badge${modTotal > 0 ? ' has-changes' : ''}">${modTotal}</span>
+        </button>
+      </li>
+      ${missTotal > 0 ? `
+      <li>
+        <button type="button" class="nav-btn${state.activeView === 'missing' ? ' active' : ''}" data-view="missing">
+          ${ICONS.info}
+          <span class="nav-label">缺失与未配置</span>
+          <span class="nav-badge has-changes" style="background:var(--color-warn-soft);color:var(--color-warn);">${missTotal}</span>
+        </button>
+      </li>` : ''}
+    `;
+
+    const catNav = document.getElementById('catNav');
+    catNav.innerHTML = CATEGORIES.map(cat => {
+      const m = getCategoryModCount(cat.id);
+      const e = getCategoryErrorCount(cat.id);
+      const count = FIELDS.filter(f => f.cat === cat.id).length;
+      const badgeClass = e > 0 ? ' has-error' : (m > 0 ? ' has-changes' : '');
+      const badgeText = e > 0 ? `${e} 错` : (m > 0 ? `+${m}` : String(count));
+      return `
+        <li>
+          <button type="button" class="nav-btn${state.activeView === cat.id ? ' active' : ''}" data-view="${cat.id}">
+            ${ICONS[cat.icon]}
+            <span class="nav-label">${escHtml(cat.title)}</span>
+            <span class="nav-badge${badgeClass}">${badgeText}</span>
+          </button>
+        </li>`;
+    }).join('');
+  }
+
+  function renderHeader() {
+    const pill = document.getElementById('sourcePill');
+    const srcText = document.getElementById('sourceText');
+    pill.classList.toggle('is-loaded', state.sourceIsFile);
+    srcText.textContent = state.sourceIsFile ? `已加载 · ${state.sourceName}` : `默认模板 · ${state.sourceName}`;
+
+    const catObj = CATEGORIES.find(c => c.id === state.activeView);
+    const title = state.activeView === 'all'
+      ? '全部配置总览'
+      : state.activeView === 'modified'
+        ? '仅看已改动项'
+        : state.activeView === 'missing'
+          ? '缺失与未配置'
+          : catObj ? catObj.title : '配置工作台';
+    document.getElementById('topbarTitle').textContent = title;
+
+    const totalEl = document.getElementById('totalKeysLabel');
+    if (totalEl) totalEl.textContent = `共 ${FIELDS.length} 项配置`;
+
+    const modCount = getModifiedFields().length;
+    const modChip = document.getElementById('modifiedChip');
+    modChip.textContent = modCount > 0 ? `已改动 ${modCount} 项` : '与默认一致';
+    modChip.classList.toggle('is-accent', modCount > 0);
+
+    const missCount = state.missingFromImport.size;
+    const missChip = document.getElementById('missingChip');
+    missChip.style.display = missCount > 0 ? 'inline-flex' : 'none';
+    missChip.textContent = `缺失 / 未配 ${missCount} 项`;
+
+    const warnList = computeWarnings();
+    const warnChip = document.getElementById('warnChip');
+    if (warnChip) {
+      warnChip.style.display = warnList.length > 0 ? 'inline-flex' : 'none';
+      warnChip.textContent = `提醒 ${warnList.length} 项`;
+    }
+
+    const errCount = Object.keys(state.errors).length;
+    const errChip = document.getElementById('errorChip');
+    errChip.style.display = errCount > 0 ? 'inline-flex' : 'none';
+    errChip.textContent = `${errCount} 项待修正`;
+  }
+
+  function renderSummaryStrip() {
+    const strip = document.getElementById('summaryStrip');
+    const show = state.activeView === 'all' && !state.search.trim();
+    strip.style.display = show ? 'grid' : 'none';
+    if (!show) return;
+
+    const v = state.values;
+    const loginLabels = { TERMINAL_QR: '终端扫码', BOT_NOTIFY: '机器人推送', LOCAL_SYNC: '本地凭证' };
+    const dbLabel = v.DB_TYPE ? v.DB_TYPE.toUpperCase() : '未启用';
+    const saveLabel = v.SAVE_TYPES.trim() ? v.SAVE_TYPES.toUpperCase() : '不保存本地文件';
+    const notifyCount = [
+      v.TELEGRAM_BOT_TOKEN.trim() && v.TELEGRAM_CHAT_ID.trim(),
+      v.DINGTALK_WEBHOOK.trim(),
+      v.WECHAT_WORK_WEBHOOK.trim(),
+      v.FEISHU_WEBHOOK.trim(),
+      v.LARK_WEBHOOK.trim(),
+    ].filter(Boolean).length;
+
+    strip.innerHTML = `
+      <div class="summary-tile">
+        <span class="summary-label">抓取目标 / 登录</span>
+        <span class="summary-value">${escHtml(v.USER_ID_LIST || '未设置')} · ${escHtml(loginLabels[v.LOGIN_MODE] || v.LOGIN_MODE)}</span>
+      </div>
+      <div class="summary-tile">
+        <span class="summary-label">评论抓取 / 回访</span>
+        <span class="summary-value">${parseBool(v.SCRAPE_COMMENTS) ? '抓评开' : '抓评关'} · ${parseBool(v.AUTO_UPDATE_COMMENTS) ? '回访开' : '回访关'}</span>
+      </div>
+      <div class="summary-tile">
+        <span class="summary-label">导出格式 / 数据库</span>
+        <span class="summary-value is-mono">${escHtml(saveLabel)} / ${escHtml(dbLabel)}</span>
+      </div>
+      <div class="summary-tile">
+        <span class="summary-label">常驻守护 / 已配通知</span>
+        <span class="summary-value">${parseBool(v.DAEMON_MODE) ? '守护开启' : '单次运行'} · ${notifyCount} 个渠道</span>
+      </div>
+    `;
+  }
+
+  function renderFieldByKey(key, showCatTag = false) {
+    const f = FIELD_MAP[key];
+    if (!f) return '';
+    const cat = CATEGORIES.find(c => c.id === f.cat);
+    const badge = showCatTag && cat ? `<span class="tag-badge">${escHtml(cat.title)}</span>` : '';
+    const prevForce = _forceShowField;
+    _forceShowField = true;
+    try {
+      switch (key) {
+        case 'START_DATE':
+        case 'END_DATE':
+          return renderDateField(key, { badge });
+        case 'DATE_ORDER':
+          return renderSegmentedField(key, [{ value: 'asc', label: '正序 (asc)' }, { value: 'desc', label: '倒序 (desc)' }], { badge });
+        case 'ONLY_ORIGINAL':
+          return renderSegmentedField(key, [{ value: 'false', label: '原创 + 转发' }, { value: 'true', label: '仅原创微博' }], { span2: true, badge });
+        case 'LOGIN_MODE':
+          return renderOptionCards(key, [
+            { value: 'TERMINAL_QR', label: '终端扫码', desc: 'CLI 打印字符二维码' },
+            { value: 'BOT_NOTIFY', label: '机器人推送', desc: '通过 Telegram 推送' },
+            { value: 'LOCAL_SYNC', label: '本地凭证', desc: '复用 state.json' },
+          ], { span2: true, badge });
+        case 'COMMENT_FLOW':
+          return renderSegmentedField(key, [{ value: '0', label: '0 · 按热度' }, { value: '1', label: '1 · 按时间' }], { badge });
+        case 'COMMENT_UPDATE_SCHEDULE_MODE':
+          return renderSegmentedField(key, [{ value: 'after_crawl', label: '紧跟主任务' }, { value: 'standalone', label: '独立时间' }], { badge });
+        case 'COMMENT_UPDATE_LOOKBACK_MODE':
+          return renderSegmentedField(key, [{ value: 'range', label: '范围窗口' }, { value: 'exact_day', label: '指定单日' }], { badge });
+        case 'COMMENT_UPDATE_MODE':
+          return renderSegmentedField(key, [{ value: 'incremental', label: '增量早停' }, { value: 'merge', label: '全量合并' }], { badge });
+        case 'DB_TYPE':
+          return renderSegmentedField(key, [{ value: '', label: '不启用' }, { value: 'sqlite', label: 'SQLite' }, { value: 'mysql', label: 'MySQL' }, { value: 'postgres', label: 'PostgreSQL' }], { badge });
+        case 'DB_SSL':
+          return renderSegmentedField(key, [{ value: '', label: '自动识别' }, { value: 'true', label: '强制开启' }, { value: 'false', label: '强制关闭' }], { badge });
+        case 'SAVE_TYPES': {
+          const saveSet = getSaveTypesSet();
+          const saveFormats = [
+            { value: 'csv', label: 'CSV 表格', desc: '按年月生成 posts.csv，适合 Excel 筛选' },
+            { value: 'json', label: 'JSON 原始归档', desc: '保存完整结构化数据，便于二次开发' },
+            { value: 'markdown', label: 'Markdown 日报', desc: '按天归档含本地媒体与层级评论' },
+          ];
+          return `
+            <div class="field-item span-2${isModified('SAVE_TYPES') ? ' is-modified' : ''}" data-field-key="SAVE_TYPES">
+              ${fieldTitleHtml('SAVE_TYPES', badge)}
+              <div class="option-cards">
+                ${saveFormats.map(o => {
+                  const active = saveSet.has(o.value);
+                  return `
+                    <button type="button" class="option-card is-multi${active ? ' active' : ''}" data-toggle-save-type="${o.value}">
+                      <div class="option-card-top">
+                        <span class="option-card-title">${escHtml(o.label)}</span>
+                        <span class="option-card-check">${ICONS.check}</span>
+                      </div>
+                      <span class="option-card-desc">${escHtml(o.desc)}</span>
+                    </button>`;
+                }).join('')}
+              </div>
+              ${fieldHelpAndErr('SAVE_TYPES')}
+            </div>`;
+        }
+        case 'POST_SCRIPT_TRIGGER':
+          return renderOptionCards(key, [
+            { value: 'has_new_data', label: '有新数据 (has_new_data)', desc: '推荐，仅当新增微博或媒体时执行' },
+            { value: 'success', label: '运行成功 (success)', desc: '无论是否有新增内容均执行' },
+            { value: 'always', label: '始终执行 (always)', desc: '成功或异常结束都无条件触发' },
+            { value: 'failure', label: '仅异常时 (failure)', desc: '出错或会话过期时告警重连' },
+          ], { cols: 2, span2: true, badge });
+        case 'CONCURRENT_DOWNLOADS': {
+          const concVal = Math.max(1, Math.min(30, parseInt(state.values.CONCURRENT_DOWNLOADS, 10) || 10));
+          return `
+            <div class="field-item${isModified(key) ? ' is-modified' : ''}" data-field-key="${key}">
+              ${fieldTitleHtml(key, badge)}
+              <div class="range-row">
+                <input type="range" class="range-slider" min="1" max="30" value="${concVal}" data-sync-range="${key}" aria-label="媒体并发数滑块" />
+                <div class="input-wrap has-suffix" style="width:94px; flex:none;">
+                  <input id="ctrl-${key}" type="number" class="number-input" min="1" step="1" data-key="${key}" value="${escHtml(state.values[key])}" />
+                  <span class="input-suffix">线程</span>
+                </div>
+              </div>
+              ${fieldHelpAndErr(key)}
+            </div>`;
+        }
+        default: {
+          if (f.type === 'bool') return renderSwitchRow(key, { badge });
+          if (f.type === 'number' || f.type === 'int') {
+            const suffixMap = {
+              WEIBO_SAVESTATE: '天',
+              MAX_COMMENTS_PER_POST: '条',
+              MAX_SUB_COMMENTS_PER_COMMENT: '条',
+              COMMENT_CHUNKING_THRESHOLD: '条',
+              REQUEST_DELAY_MIN: 'ms',
+              REQUEST_DELAY_MAX: 'ms',
+              COMMENT_UPDATE_LOOKBACK_DAYS: '天',
+              COMMENT_UPDATE_EARLY_STOP_COUNT: '条',
+              COMMENT_UPDATE_MIN_INTERVAL_HOURS: '小时',
+            };
+            return renderNumberField(key, { badge, suffix: suffixMap[key] || '' });
+          }
+          const presetMap = {
+            SCHEDULE_CRAWL_TIME: ['00:30', '00:30,12:00', '00:30,12:00,18:30'],
+            SCHEDULE_COMMENT_UPDATE_TIME: ['02:00', '02:00,14:00'],
+            HTTP_PROXY: ['http://127.0.0.1:7890', 'http://127.0.0.1:10809'],
+            WEIBO_SESSION_REFRESH_INTERVAL: ['6h', '12h', '24h'],
+            POST_SCRIPT_TIMEOUT: ['5m', '10m', '30m', '1h'],
+            TELEGRAM_API_BASE: ['https://api.telegram.org'],
+            OUTPUT_DIR: ['./output', './weibo-output'],
+            POST_SCRIPT_COMMAND: [
+              { label: '示例 Python 脚本', value: 'scripts/post_hook_example.py', isText: true },
+              { label: 'rclone 同步', value: 'rclone copy ./output onedrive:/weibo-backup', isText: true },
+              { label: 'bash 脚本', value: 'bash /opt/scripts/backup.sh', isText: true },
+            ],
+          };
+          const curDbType = (state.values.DB_TYPE || '').trim().toLowerCase();
+          const isRemoteDb = ['mysql', 'postgres'].includes(curDbType);
+          return renderTextField(key, {
+            badge,
+            mono: true,
+            secret: key === 'DB_URI' ? isRemoteDb : undefined,
+            placeholder: key === 'DB_URI' ? getDbUriPlaceholder(curDbType) : undefined,
+            help: key === 'DB_URI' ? getDbUriHelp(curDbType) : undefined,
+            clearable: Boolean(f.commentOutWhenEmpty),
+            presets: presetMap[key],
+          });
+        }
+      }
+    } finally {
+      _forceShowField = prevForce;
+    }
+  }
+
+  function renderMissingView() {
+    const q = state.search.trim();
+    const groupsHtml = MISSING_TYPES.map(mt => {
+      const items = FIELDS.filter(f =>
+        state.missingFromImport.has(f.key) &&
+        getMissingType(f.key) === mt.id &&
+        (!q || matchesSearch(f))
+      );
+      if (!items.length) return '';
+      return `
+        <section class="section-card span-2">
+          <div class="section-head">
+            <div class="section-head-left">
+              <div class="section-icon" style="background:var(--color-warn-soft);color:var(--color-warn);">${ICONS.info}</div>
+              <div>
+                <h3 class="section-title">${escHtml(mt.title)}</h3>
+                <p class="section-desc">${escHtml(mt.desc)}</p>
+              </div>
+            </div>
+            <div class="section-actions">
+              <span class="tag-badge is-missing">${items.length} 项</span>
+            </div>
+          </div>
+          <div class="fields-grid-2">
+            ${items.map(f => renderFieldByKey(f.key, true)).join('')}
+          </div>
+        </section>`;
+    }).filter(Boolean).join('');
+    return groupsHtml;
+  }
+
+  function renderCategoryMissingCard(catId, hasTopCard) {
+    const items = FIELDS.filter(f => f.cat === catId && state.missingFromImport.has(f.key));
+    if (!items.length) return '';
+    const cat = CATEGORIES.find(c => c.id === catId);
+    const blocks = MISSING_TYPES.map(mt => {
+      const sub = items.filter(f => getMissingType(f.key) === mt.id);
+      if (!sub.length) return '';
+      return `
+        <div class="missing-type-block">
+          <div class="missing-type-head">
+            <div>
+              <div class="missing-type-head-left">
+                <span class="tag-badge is-missing">${escHtml(mt.label)}</span>
+                <span style="font-size:13px;font-weight:600;color:var(--color-ink);">${sub.length} 项</span>
+              </div>
+              <p class="missing-type-desc">${escHtml(mt.desc)}</p>
+            </div>
+          </div>
+          <div class="fields-grid-2">
+            ${sub.map(f => renderFieldByKey(f.key, false)).join('')}
+          </div>
+        </div>`;
+    }).filter(Boolean).join('');
+
+    return `
+      <section class="section-card span-2" id="sec-${catId}-missing">
+        <div class="section-head">
+          <div class="section-head-left">
+            <div class="section-icon" style="background:var(--color-warn-soft);color:var(--color-warn);">${ICONS.info}</div>
+            <div>
+              <h3 class="section-title">${hasTopCard ? '以下项目缺失或未配置' : `${escHtml(cat.title)}（原文件均未配置或缺失）`}</h3>
+              <p class="section-desc">按类型分组列出；修改或切换开关后会自动移入上方常规配置区域</p>
+            </div>
+          </div>
+          <div class="section-actions">
+            <span class="tag-badge is-missing">${items.length} 项</span>
+          </div>
+        </div>
+        ${blocks}
+      </section>`;
+  }
+
+  function renderOverviewMissingSummary() {
+    if (!state.missingFromImport.size || state.search.trim()) return '';
+    const blocks = MISSING_TYPES.map(mt => {
+      const sub = FIELDS.filter(f => state.missingFromImport.has(f.key) && getMissingType(f.key) === mt.id);
+      if (!sub.length) return '';
+      return `
+        <div class="missing-type-block">
+          <div class="missing-type-head">
+            <div>
+              <div class="missing-type-head-left">
+                <span class="tag-badge is-missing">${escHtml(mt.label)}</span>
+                <span style="font-size:13px;font-weight:600;color:var(--color-ink);">${sub.length} 项</span>
+              </div>
+              <p class="missing-type-desc">${escHtml(mt.desc)}</p>
+            </div>
+          </div>
+          <div class="missing-jump-chips">
+            ${sub.map(f => `
+              <button type="button" class="missing-jump-btn" data-jump-key="${f.key}">
+                <span>${escHtml(f.label)}</span>
+                <code>${escHtml(f.key)}</code>
+              </button>`).join('')}
+          </div>
+        </div>`;
+    }).filter(Boolean).join('');
+
+    return `
+      <section class="section-card span-2" id="overview-missing-summary">
+        <div class="section-head">
+          <div class="section-head-left">
+            <div class="section-icon" style="background:var(--color-warn-soft);color:var(--color-warn);">${ICONS.info}</div>
+            <div>
+              <h3 class="section-title">缺失与未配置汇总（按类型分组）</h3>
+              <p class="section-desc">点击任意项目即可定位到上方对应配置项进行修改</p>
+            </div>
+          </div>
+          <div class="section-actions">
+            <span class="tag-badge is-missing">${state.missingFromImport.size} 项</span>
+            <button type="button" class="btn btn-sm" data-view-switch="missing">集中编辑</button>
+          </div>
+        </div>
+        ${blocks}
+      </section>`;
+  }
+
+  function renderSections() {
+    const container = document.getElementById('sectionsContainer');
+    const renderers = {
+      target: renderTargetSection,
+      auth: renderAuthSection,
+      scrape: renderScrapeSection,
+      comment_update: renderCommentUpdateSection,
+      media: renderMediaSection,
+      storage: renderStorageSection,
+      notify: renderNotifySection,
+      hook: renderHookSection,
+    };
+
+    let joined = '';
+    if (state.activeView === 'missing') {
+      joined = renderMissingView();
+    } else if (isCategoryView()) {
+      const topCard = renderers[state.activeView]();
+      const missingCard = !state.search.trim() ? renderCategoryMissingCard(state.activeView, Boolean(topCard)) : '';
+      joined = [topCard, missingCard].filter(Boolean).join('');
+    } else {
+      const catsToRender = CATEGORIES.map(c => c.id);
+      const htmlParts = catsToRender.map(id => renderers[id]()).filter(Boolean);
+      htmlParts.push(renderExtrasCard());
+      if (state.activeView === 'all') htmlParts.push(renderOverviewMissingSummary());
+      joined = htmlParts.filter(Boolean).join('');
+    }
+
+    if (!joined) {
+      const msg = state.activeView === 'modified' && !state.search.trim()
+        ? '目前还没有改动任何配置项，所有选项均与 .env.example 默认值一致。'
+        : state.activeView === 'missing' && !state.search.trim()
+          ? '没有缺失或未配置的项目，所有项均已确认。'
+          : `没有找到匹配「${state.search.trim()}」的配置项。`;
+      container.innerHTML = `
+        <div class="empty-state">
+          <p>${escHtml(msg)}</p>
+          <button type="button" class="btn" id="emptyResetBtn">${isFilterView() ? '返回全部配置' : '清空搜索'}</button>
+        </div>`;
+      const btn = document.getElementById('emptyResetBtn');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          if (isFilterView()) { state.activeView = 'all'; }
+          else { state.search = ''; document.getElementById('searchInput').value = ''; document.getElementById('searchClear').classList.remove('visible'); }
+          renderAll();
+        });
+      }
+      return;
+    }
+
+    container.innerHTML = joined;
+  }
+
+  function renderDrawer() {
+    const backdrop = document.getElementById('drawerBackdrop');
+    const drawer = document.getElementById('drawer');
+    backdrop.classList.toggle('open', state.drawerOpen);
+    drawer.classList.toggle('open', state.drawerOpen);
+
+    const mods = getModifiedFields();
+    document.getElementById('diffCountTab').textContent = String(mods.length);
+    document.getElementById('optExtrasWrap').style.display = state.extraEntries.length ? 'inline-flex' : 'none';
+    document.getElementById('exportOptionsGroup').style.visibility = state.drawerTab === 'env' ? 'visible' : 'hidden';
+
+    // Pre-export health check banner (non-blocking soft warnings + format errors)
+    const healthEl = document.getElementById('drawerHealth');
+    const errEntries = Object.entries(state.errors);
+    const warns = computeWarnings();
+    if (errEntries.length > 0 || warns.length > 0) {
+      healthEl.classList.add('visible');
+      healthEl.classList.toggle('has-error', errEntries.length > 0);
+      const titleParts = [];
+      if (errEntries.length > 0) titleParts.push(`${errEntries.length} 项格式错误`);
+      if (warns.length > 0) titleParts.push(`${warns.length} 项生效提醒`);
+      healthEl.innerHTML = `
+        <div class="drawer-health-title">
+          ${errEntries.length > 0 ? ICONS.warn : ICONS.info}
+          <span>导出前体检：${titleParts.join('，')}（不影响复制或导出，建议核对）</span>
+        </div>
+        <ul class="drawer-health-list">
+          ${errEntries.map(([k, msg]) => `
+            <li class="drawer-health-item is-error">
+              <span>• ${escHtml((FIELD_MAP[k]?.label || k) + '：' + msg)}</span>
+              <button type="button" class="drawer-health-jump" data-drawer-jump="${k}">去修改</button>
+            </li>`).join('')}
+          ${warns.map(w => `
+            <li class="drawer-health-item">
+              <span>• ${escHtml(w.msg)}</span>
+              <button type="button" class="drawer-health-jump" data-drawer-jump="${w.key}">去查看</button>
+            </li>`).join('')}
+        </ul>`;
+    } else {
+      healthEl.classList.remove('visible', 'has-error');
+      healthEl.innerHTML = '';
+    }
+
+    drawer.querySelectorAll('[data-drawer-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.drawerTab === state.drawerTab);
+    });
+
+    const body = document.getElementById('drawerBody');
+    if (state.drawerTab === 'env') {
+      const envStr = generateEnvString();
+      body.innerHTML = `<pre class="code-pre">${highlightEnv(envStr)}</pre>`;
+    } else {
+      if (!mods.length) {
+        body.innerHTML = `<div class="empty-state" style="border-style:solid;"><p>当前所有配置均与 .env.example 默认值一致，暂无差异。</p></div>`;
+      } else {
+        body.innerHTML = `
+          <div class="diff-list">
+            ${mods.map(f => {
+              const oldV = f.default === '' ? '(空)' : (f.sensitive ? '••••' : f.default);
+              const rawNew = state.values[f.key] ?? '';
+              const newV = rawNew === '' ? '(空)' : (f.sensitive ? '••••（已填写）' : rawNew);
+              return `
+                <div class="diff-item">
+                  <span class="diff-key">${escHtml(f.key)}</span>
+                  <button type="button" class="btn btn-sm" data-revert-key="${f.key}">还原默认</button>
+                  <span class="diff-label" style="grid-column:1/-1;">${escHtml(f.label)}</span>
+                  <div class="diff-vals">
+                    <span class="diff-old">${escHtml(oldV)}</span>
+                    <span>→</span>
+                    <span class="diff-new">${escHtml(newV)}</span>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>`;
+      }
+    }
+  }
+
+  function renderAll() {
+    renderNav();
+    renderHeader();
+    renderSummaryStrip();
+    renderSections();
+    if (state.drawerOpen) renderDrawer();
+  }
+
+  /* =========================================================
+   * 9. Actions & Event Binding
+   * ========================================================= */
+  function openDrawer(tab = 'env') {
+    state.drawerTab = tab;
+    state.drawerOpen = true;
+    document.documentElement.classList.add('is-drawer-open');
+    document.body.classList.add('is-drawer-open');
+    renderDrawer();
+  }
+
+  function closeDrawer() {
+    state.drawerOpen = false;
+    document.documentElement.classList.remove('is-drawer-open');
+    document.body.classList.remove('is-drawer-open');
+    document.getElementById('drawerBackdrop').classList.remove('open');
+    document.getElementById('drawer').classList.remove('open');
+  }
+
+  function copyEnvToClipboard() {
+    const text = generateEnvString();
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        state.dirty = false;
+        showToast('已复制完整 .env 内容到剪贴板');
+      } catch {
+        showToast('复制失败，请手动全选预览内容复制', true);
+      }
+      ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => { state.dirty = false; showToast('已复制完整 .env 内容到剪贴板'); })
+        .catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function performEnvDownload() {
+    const text = generateEnvString();
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '.env';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    state.dirty = false;
+    showToast('已触发下载，请放入项目根目录并确保文件名为 .env');
+  }
+
+  function downloadEnvFile() {
+    const errs = Object.keys(state.errors);
+    if (errs.length > 0) {
+      const modal = document.getElementById('downloadConfirmModal');
+      const txt = document.getElementById('downloadConfirmText');
+      if (txt) txt.textContent = `当前仍有 ${errs.length} 项格式错误，直接运行可能会报错或行为异常。建议先返回修正，或确认后再下载。`;
+      modal.classList.add('open');
+      return;
+    }
+    performEnvDownload();
+  }
+
+  function readSelectedFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => parseEnvContent(String(reader.result || ''), file.name);
+    reader.onerror = () => showToast('读取文件失败，请重试', true);
+    reader.readAsText(file, 'utf-8');
+  }
+
+  // Sidebar & mobile menu
+  const sidebar = document.getElementById('sidebar');
+  const sidebarScrim = document.getElementById('sidebarScrim');
+  const closeMobileSidebar = () => { sidebar.classList.remove('open'); sidebarScrim.classList.remove('open'); };
+  document.getElementById('mobileMenuBtn').addEventListener('click', () => {
+    sidebar.classList.add('open');
+    sidebarScrim.classList.add('open');
+  });
+  sidebarScrim.addEventListener('click', closeMobileSidebar);
+
+  // Navigation clicks
+  sidebar.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-view]');
+    if (!btn) return;
+    state.activeView = btn.dataset.view;
+    closeMobileSidebar();
+    renderAll();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // Search input
+  const searchInput = document.getElementById('searchInput');
+  const searchClear = document.getElementById('searchClear');
+  searchInput.addEventListener('input', () => {
+    state.search = searchInput.value;
+    searchClear.classList.toggle('visible', Boolean(state.search));
+    renderSummaryStrip();
+    renderSections();
+  });
+  searchClear.addEventListener('click', () => {
+    state.search = '';
+    searchInput.value = '';
+    searchClear.classList.remove('visible');
+    renderSummaryStrip();
+    renderSections();
+    searchInput.focus();
+  });
+
+  // File import buttons
+  const fileInput = document.getElementById('fileInput');
+  const triggerImport = () => { fileInput.value = ''; fileInput.click(); };
+  document.getElementById('importBtn').addEventListener('click', triggerImport);
+  document.getElementById('sidebarImportBtn').addEventListener('click', triggerImport);
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files && fileInput.files[0]) readSelectedFile(fileInput.files[0]);
+  });
+
+  // Drag & Drop anywhere on window
+  let dragDepth = 0;
+  const dropOverlay = document.getElementById('dropOverlay');
+  window.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragDepth++;
+    dropOverlay.classList.add('active');
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dropOverlay.classList.remove('active');
+  });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    dropOverlay.classList.remove('active');
+    const file = e.dataTransfer?.files?.[0];
+    if (file) readSelectedFile(file);
+  });
+
+  // Topbar / Drawer controls
+  document.getElementById('saveBtn').addEventListener('click', () => openDrawer('env'));
+  document.getElementById('missingChip').addEventListener('click', () => {
+    state.activeView = state.activeView === 'missing' ? 'all' : 'missing';
+    renderAll();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  document.getElementById('warnChip').addEventListener('click', () => openDrawer('env'));
+  document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
+  document.getElementById('drawerBackdrop').addEventListener('click', closeDrawer);
+  document.getElementById('copyEnvBtn').addEventListener('click', copyEnvToClipboard);
+  document.getElementById('downloadEnvBtn').addEventListener('click', downloadEnvFile);
+
+  const downloadConfirmModal = document.getElementById('downloadConfirmModal');
+  document.getElementById('cancelDownloadBtn').addEventListener('click', () => downloadConfirmModal.classList.remove('open'));
+  document.getElementById('confirmDownloadBtn').addEventListener('click', () => {
+    downloadConfirmModal.classList.remove('open');
+    performEnvDownload();
+  });
+  downloadConfirmModal.addEventListener('click', (e) => {
+    if (e.target === downloadConfirmModal) downloadConfirmModal.classList.remove('open');
+  });
+
+  document.getElementById('drawer').addEventListener('click', (e) => {
+    const jumpDrawerBtn = e.target.closest('[data-drawer-jump]');
+    if (jumpDrawerBtn) {
+      const k = jumpDrawerBtn.dataset.drawerJump;
+      closeDrawer();
+      setTimeout(() => jumpToField(k), 60);
+      return;
+    }
+    const tabBtn = e.target.closest('[data-drawer-tab]');
+    if (tabBtn) {
+      state.drawerTab = tabBtn.dataset.drawerTab;
+      renderDrawer();
+      return;
+    }
+    const revBtn = e.target.closest('[data-revert-key]');
+    if (revBtn) {
+      const k = revBtn.dataset.revertKey;
+      const curDbType = (state.values.DB_TYPE || '').trim().toLowerCase();
+      state.values[k] = k === 'DB_URI'
+        ? ((curDbType === 'mysql' || curDbType === 'postgres') ? '' : getDefaultSqliteUri(state.values.OUTPUT_DIR))
+        : FIELD_MAP[k].default;
+      state.missingFromImport.delete(k);
+      state.dirty = true;
+      recomputeErrors();
+      renderAll();
+    }
+  });
+
+  document.getElementById('optComments').addEventListener('change', (e) => { state.optComments = e.target.checked; renderDrawer(); });
+  document.getElementById('optCompact').addEventListener('change', (e) => { state.optCompact = e.target.checked; renderDrawer(); });
+  document.getElementById('optExtras').addEventListener('change', (e) => { state.optExtras = e.target.checked; renderDrawer(); });
+
+  // Intro banner dismiss
+  document.getElementById('introClose').addEventListener('click', () => {
+    document.getElementById('introBanner').style.display = 'none';
+  });
+
+  // Paste config modal
+  const pasteModal = document.getElementById('pasteModal');
+  const pasteTextarea = document.getElementById('pasteTextarea');
+  const openPasteModal = () => {
+    closeMobileSidebar();
+    pasteTextarea.value = '';
+    pasteModal.classList.add('open');
+    setTimeout(() => pasteTextarea.focus(), 40);
+  };
+  const closePasteModal = () => pasteModal.classList.remove('open');
+  const applyPastedEnv = () => {
+    const raw = pasteTextarea.value;
+    if (!raw.trim()) {
+      showToast('请先粘贴 .env 配置内容', true);
+      pasteTextarea.focus();
+      return;
+    }
+    closePasteModal();
+    parseEnvContent(raw, '粘贴的配置');
+  };
+  document.getElementById('pasteBtn').addEventListener('click', openPasteModal);
+  document.getElementById('sidebarPasteBtn').addEventListener('click', openPasteModal);
+  document.getElementById('cancelPasteBtn').addEventListener('click', closePasteModal);
+  document.getElementById('confirmPasteBtn').addEventListener('click', applyPastedEnv);
+  pasteModal.addEventListener('click', (e) => {
+    if (e.target === pasteModal) closePasteModal();
+  });
+  pasteTextarea.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      applyPastedEnv();
+    }
+  });
+  document.getElementById('readClipboardBtn').addEventListener('click', () => {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText()
+        .then(text => {
+          if (text) {
+            pasteTextarea.value = text;
+            pasteTextarea.focus();
+            showToast('已读取剪贴板内容，请点击「导入并应用」');
+          } else {
+            showToast('剪贴板为空', true);
+          }
+        })
+        .catch(() => {
+          pasteTextarea.focus();
+          showToast('浏览器限制了自动读取剪贴板，请直接按 Ctrl+V 粘贴', true);
+        });
+    } else {
+      pasteTextarea.focus();
+      showToast('当前环境不支持自动读取剪贴板，请直接按 Ctrl+V 粘贴', true);
+    }
+  });
+
+  // Reset modal
+  const resetModal = document.getElementById('resetModal');
+  document.getElementById('resetAllBtn').addEventListener('click', () => resetModal.classList.add('open'));
+  document.getElementById('cancelResetBtn').addEventListener('click', () => resetModal.classList.remove('open'));
+  resetModal.addEventListener('click', (e) => {
+    if (e.target === resetModal) resetModal.classList.remove('open');
+  });
+  document.getElementById('confirmResetBtn').addEventListener('click', () => {
+    resetModal.classList.remove('open');
+    resetValuesToDefault();
+    renderAll();
+    showToast('已恢复全部默认配置');
+  });
+
+  function jumpToField(key) {
+    if (key.startsWith('LARK_') && state.feishuTab !== 'lark') {
+      state.feishuTab = 'lark';
+      renderSections();
+    } else if (key.startsWith('FEISHU_') && state.feishuTab !== 'feishu') {
+      state.feishuTab = 'feishu';
+      renderSections();
+    }
+    const findEl = () => sectionsContainer.querySelector(`[data-field-key="${key}"]`) || document.getElementById(`ctrl-${key}`);
+    let target = findEl();
+    if (!target) {
+      const f = FIELD_MAP[key];
+      if (!f) return;
+      if (state.search.trim()) {
+        state.search = '';
+        searchInput.value = '';
+        searchClear.classList.remove('visible');
+      }
+      state.activeView = f.cat;
+      renderAll();
+      target = findEl();
+    }
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.remove('field-highlight');
+      void target.offsetWidth;
+      target.classList.add('field-highlight');
+      if (target._pulseTimer) clearTimeout(target._pulseTimer);
+      target._pulseTimer = setTimeout(() => {
+        target.classList.remove('field-highlight');
+        target._pulseTimer = null;
+      }, 2000);
+    }
+  }
+
+  // Delegated interactions inside workspace
+  const sectionsContainer = document.getElementById('sectionsContainer');
+
+  sectionsContainer.addEventListener('click', (e) => {
+    const boolBtn = e.target.closest('[data-toggle-bool]');
+    if (boolBtn) {
+      const k = boolBtn.dataset.toggleBool;
+      state.values[k] = parseBool(state.values[k]) ? 'false' : 'true';
+      state.missingFromImport.delete(k);
+      if (state.activeView === 'missing' && state.missingFromImport.size === 0) state.activeView = 'all';
+      state.dirty = true;
+      recomputeErrors();
+      renderAll();
+      return;
+    }
+
+    const setBtn = e.target.closest('[data-set-key]');
+    if (setBtn) {
+      const k = setBtn.dataset.setKey;
+      const nextVal = setBtn.dataset.setVal;
+      if (k === 'OUTPUT_DIR') {
+        const prevDefaultSqlite = getDefaultSqliteUri(state.values.OUTPUT_DIR);
+        const curDbType = (state.values.DB_TYPE || '').trim().toLowerCase();
+        if ((curDbType === '' || curDbType === 'sqlite') && !state.missingFromImport.has('DB_URI') && state.values.DB_URI === prevDefaultSqlite) {
+          state.values.DB_URI = getDefaultSqliteUri(nextVal);
+        }
+      }
+      if (k === 'DB_TYPE') {
+        const prevType = (state.values.DB_TYPE || '').trim().toLowerCase();
+        const nextType = (nextVal || '').trim().toLowerCase();
+        if (prevType !== nextType) {
+          const curUri = (state.values.DB_URI || '').trim();
+          const curDefaultSqlite = getDefaultSqliteUri(state.values.OUTPUT_DIR);
+          const dbUriWasMissing = state.missingFromImport.has('DB_URI');
+          if (curUri && !dbUriWasMissing) {
+            if (prevType === 'mysql' || prevType === 'postgres') {
+              state.dbUriDrafts[prevType] = state.values.DB_URI;
+            } else if (/^mysql2?:\/\//i.test(curUri)) {
+              state.dbUriDrafts.mysql = state.values.DB_URI;
+            } else if (/^postgres(?:ql)?:\/\//i.test(curUri)) {
+              state.dbUriDrafts.postgres = state.values.DB_URI;
+            } else if (curUri !== curDefaultSqlite) {
+              state.dbUriDrafts.sqlite = state.values.DB_URI;
+            }
+          }
+          if (nextType === 'mysql' || nextType === 'postgres') {
+            state.values.DB_URI = state.dbUriDrafts[nextType] || '';
+            state.missingFromImport.delete('DB_URI');
+          } else {
+            const savedSqlite = state.dbUriDrafts.sqlite || '';
+            state.values.DB_URI = savedSqlite || curDefaultSqlite;
+            if (nextType === 'sqlite') {
+              state.missingFromImport.delete('DB_URI');
+            }
+          }
+        }
+      }
+      state.values[k] = nextVal;
+      state.missingFromImport.delete(k);
+      if (state.activeView === 'missing' && state.missingFromImport.size === 0) state.activeView = 'all';
+      state.dirty = true;
+      recomputeErrors();
+      renderAll();
+      return;
+    }
+
+    const saveTypeBtn = e.target.closest('[data-toggle-save-type]');
+    if (saveTypeBtn) {
+      const t = saveTypeBtn.dataset.toggleSaveType;
+      const set = getSaveTypesSet();
+      if (set.has(t)) set.delete(t); else set.add(t);
+      const ordered = ['csv', 'json', 'markdown'].filter(x => set.has(x));
+      state.values.SAVE_TYPES = ordered.join(',');
+      state.missingFromImport.delete('SAVE_TYPES');
+      if (state.activeView === 'missing' && state.missingFromImport.size === 0) state.activeView = 'all';
+      state.dirty = true;
+      recomputeErrors();
+      renderAll();
+      return;
+    }
+
+    const secretBtn = e.target.closest('[data-toggle-secret]');
+    if (secretBtn) {
+      const k = secretBtn.dataset.toggleSecret;
+      if (state.revealedSecrets.has(k)) state.revealedSecrets.delete(k);
+      else state.revealedSecrets.add(k);
+      renderSections();
+      return;
+    }
+
+    const fsTabBtn = e.target.closest('[data-feishu-tab]');
+    if (fsTabBtn) {
+      state.feishuTab = fsTabBtn.dataset.feishuTab;
+      renderSections();
+      return;
+    }
+
+    const batchBtn = e.target.closest('[data-media-batch]');
+    if (batchBtn) {
+      const action = batchBtn.dataset.mediaBatch;
+      const origKeys = ['DOWNLOAD_ORIGINAL_IMAGES', 'DOWNLOAD_ORIGINAL_VIDEOS', 'DOWNLOAD_ORIGINAL_LIVEPHOTOS', 'DOWNLOAD_ORIGINAL_AUDIOS'];
+      const retKeys = ['DOWNLOAD_RETWEET_IMAGES', 'DOWNLOAD_RETWEET_VIDEOS', 'DOWNLOAD_RETWEET_LIVEPHOTOS', 'DOWNLOAD_RETWEET_AUDIOS'];
+      if (action === 'orig-on') origKeys.forEach(k => { state.values[k] = 'true'; state.missingFromImport.delete(k); });
+      else if (action === 'ret-off') retKeys.forEach(k => { state.values[k] = 'false'; state.missingFromImport.delete(k); });
+      else if (action === 'all-on') [...origKeys, ...retKeys].forEach(k => { state.values[k] = 'true'; state.missingFromImport.delete(k); });
+      if (state.activeView === 'missing' && state.missingFromImport.size === 0) state.activeView = 'all';
+      state.dirty = true;
+      recomputeErrors();
+      renderAll();
+      return;
+    }
+
+    const remExtra = e.target.closest('[data-remove-extra]');
+    if (remExtra) {
+      const idx = Number(remExtra.dataset.removeExtra);
+      state.extraEntries.splice(idx, 1);
+      state.dirty = true;
+      renderAll();
+      return;
+    }
+
+    const viewSwitch = e.target.closest('[data-view-switch]');
+    if (viewSwitch) {
+      state.activeView = viewSwitch.dataset.viewSwitch;
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const jumpBtn = e.target.closest('[data-jump-key]');
+    if (jumpBtn) {
+      jumpToField(jumpBtn.dataset.jumpKey);
+      return;
+    }
+
+    const calBtn = e.target.closest('[data-open-date-picker]');
+    if (calBtn) {
+      const k = calBtn.dataset.openDatePicker;
+      const picker = sectionsContainer.querySelector(`[data-date-picker-for="${k}"]`);
+      if (picker) {
+        picker.value = isValidDate(state.values[k] || '') ? state.values[k] : '';
+        try {
+          if (typeof picker.showPicker === 'function') picker.showPicker();
+          else picker.click();
+        } catch {
+          picker.click();
+        }
+      }
+    }
+  });
+
+  function syncFieldErrorDOM(key) {
+    const fieldEl = sectionsContainer.querySelector(`[data-field-key="${key}"]`);
+    if (!fieldEl) return;
+    fieldEl.classList.toggle('has-error', Boolean(state.errors[key]));
+    fieldEl.classList.toggle('is-modified', isModified(key));
+    if (!state.missingFromImport.has(key)) {
+      const mb = fieldEl.querySelector('.tag-badge.is-missing');
+      if (mb) mb.remove();
+    }
+    const existingErr = fieldEl.querySelector('.field-error');
+    if (state.errors[key]) {
+      if (existingErr) existingErr.querySelector('span').textContent = state.errors[key];
+      else {
+        const p = document.createElement('p');
+        p.className = 'field-error';
+        p.innerHTML = `${ICONS.warn}<span>${escHtml(state.errors[key])}</span>`;
+        fieldEl.appendChild(p);
+      }
+    } else if (existingErr) {
+      existingErr.remove();
+    }
+  }
+
+  // Live text / number / date input without losing focus
+  sectionsContainer.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.syncRange) {
+      const k = el.dataset.syncRange;
+      state.values[k] = el.value;
+      state.missingFromImport.delete(k);
+      state.dirty = true;
+      const numEl = document.getElementById(`ctrl-${k}`);
+      if (numEl) numEl.value = el.value;
+      recomputeErrors();
+      syncFieldErrorDOM(k);
+      renderNav();
+      renderHeader();
+      return;
+    }
+    const k = el.dataset.key;
+    if (!k) return;
+    if (k === 'OUTPUT_DIR') {
+      const prevDefaultSqlite = getDefaultSqliteUri(state.values.OUTPUT_DIR);
+      const curDbType = (state.values.DB_TYPE || '').trim().toLowerCase();
+      const nextDefaultSqlite = getDefaultSqliteUri(el.value);
+      if ((curDbType === '' || curDbType === 'sqlite') && !state.missingFromImport.has('DB_URI') && state.values.DB_URI === prevDefaultSqlite) {
+        state.values.DB_URI = nextDefaultSqlite;
+        const dbUriEl = document.getElementById('ctrl-DB_URI');
+        if (dbUriEl) {
+          dbUriEl.value = nextDefaultSqlite;
+          dbUriEl.placeholder = nextDefaultSqlite;
+        }
+      } else if (curDbType === '' || curDbType === 'sqlite') {
+        const dbUriEl = document.getElementById('ctrl-DB_URI');
+        if (dbUriEl) dbUriEl.placeholder = nextDefaultSqlite;
+      }
+    }
+    state.values[k] = el.value;
+    state.missingFromImport.delete(k);
+    state.dirty = true;
+    recomputeErrors();
+    renderNav();
+    renderHeader();
+
+    // Update inline error & range slider without full re-render
+    if (k === 'CONCURRENT_DOWNLOADS') {
+      const slider = sectionsContainer.querySelector('[data-sync-range="CONCURRENT_DOWNLOADS"]');
+      if (slider) {
+        const n = Math.max(1, Math.min(30, parseInt(el.value, 10) || 1));
+        slider.value = String(n);
+      }
+    }
+    syncFieldErrorDOM(k);
+    if (k === 'REQUEST_DELAY_MIN') syncFieldErrorDOM('REQUEST_DELAY_MAX');
+    if (k === 'REQUEST_DELAY_MAX') syncFieldErrorDOM('REQUEST_DELAY_MIN');
+    if (k === 'START_DATE') syncFieldErrorDOM('END_DATE');
+    if (k === 'END_DATE') syncFieldErrorDOM('START_DATE');
+  });
+
+  // Re-render dependent hints after blur/change on date & key inputs
+  sectionsContainer.addEventListener('change', (e) => {
+    const pickerKey = e.target.dataset.datePickerFor;
+    if (pickerKey) {
+      state.values[pickerKey] = e.target.value;
+      state.missingFromImport.delete(pickerKey);
+      if (state.activeView === 'missing' && state.missingFromImport.size === 0) state.activeView = 'all';
+      state.dirty = true;
+      recomputeErrors();
+      renderAll();
+      return;
+    }
+    const k = e.target.dataset.key;
+    if (!k) return;
+    if (k === 'START_DATE' || k === 'END_DATE') {
+      const m = (e.target.value || '').trim().match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+      if (m) {
+        const normalized = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+        state.values[k] = normalized;
+      }
+    }
+    if (state.activeView === 'missing' && state.missingFromImport.size === 0) {
+      state.activeView = 'all';
+      recomputeErrors();
+      renderAll();
+      return;
+    }
+    if (['START_DATE', 'END_DATE', 'USER_ID_LIST', 'COMMENT_UPDATE_LOOKBACK_DAYS', 'POST_SCRIPT_COMMAND', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'DINGTALK_WEBHOOK', 'WECHAT_WORK_WEBHOOK', 'FEISHU_WEBHOOK', 'LARK_WEBHOOK', 'SCHEDULE_CRAWL_TIME'].includes(k)) {
+      recomputeErrors();
+      renderSummaryStrip();
+      renderSections();
+    }
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (downloadConfirmModal.classList.contains('open')) downloadConfirmModal.classList.remove('open');
+      else if (state.drawerOpen) closeDrawer();
+      else if (pasteModal.classList.contains('open')) closePasteModal();
+      else if (resetModal.classList.contains('open')) resetModal.classList.remove('open');
+      else closeMobileSidebar();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (pasteModal.classList.contains('open') || resetModal.classList.contains('open') || downloadConfirmModal.classList.contains('open')) return;
+      for (const dk of ['START_DATE', 'END_DATE']) {
+        const m = (state.values[dk] || '').trim().match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+        if (m) {
+          state.values[dk] = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+          const el = document.getElementById(`ctrl-${dk}`);
+          if (el) el.value = state.values[dk];
+        }
+      }
+      recomputeErrors();
+      openDrawer('env');
+    }
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (state.dirty) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  // Floating monospace env-key tooltip on hover / keyboard focus
+  const keyTooltip = document.getElementById('keyTooltip');
+  let activeTipTarget = null;
+  let tipTimer = null;
+
+  const hideKeyTooltip = () => {
+    clearTimeout(tipTimer);
+    activeTipTarget = null;
+    keyTooltip.classList.remove('visible');
+    keyTooltip.setAttribute('aria-hidden', 'true');
+  };
+
+  const positionKeyTooltip = (anchorEl, key) => {
+    keyTooltip.textContent = key;
+    keyTooltip.setAttribute('aria-hidden', 'false');
+    keyTooltip.classList.add('visible');
+    const rect = anchorEl.getBoundingClientRect();
+    const tipRect = keyTooltip.getBoundingClientRect();
+    const gap = 7;
+    let top = rect.top - tipRect.height - gap;
+    if (top < 8) top = rect.bottom + gap;
+    let left = rect.left;
+    if (left + tipRect.width > window.innerWidth - 10) {
+      left = window.innerWidth - tipRect.width - 10;
+    }
+    if (left < 10) left = 10;
+    keyTooltip.style.top = `${Math.round(top)}px`;
+    keyTooltip.style.left = `${Math.round(left)}px`;
+  };
+
+  const resolveTipTarget = (el) => {
+    const mediaCell = el.closest('[data-tooltip-key]');
+    if (mediaCell) return { target: mediaCell, anchor: mediaCell, key: mediaCell.dataset.tooltipKey };
+    const fieldEl = el.closest('[data-field-key]');
+    if (fieldEl) {
+      const labelEl = fieldEl.querySelector('.field-label') || fieldEl;
+      return { target: fieldEl, anchor: labelEl, key: fieldEl.dataset.fieldKey };
+    }
+    return null;
+  };
+
+  sectionsContainer.addEventListener('pointerover', (e) => {
+    const info = resolveTipTarget(e.target);
+    if (!info) return;
+    if (activeTipTarget === info.target) return;
+    clearTimeout(tipTimer);
+    activeTipTarget = info.target;
+    tipTimer = setTimeout(() => {
+      if (activeTipTarget === info.target) positionKeyTooltip(info.anchor, info.key);
+    }, 140);
+  });
+
+  sectionsContainer.addEventListener('pointerout', (e) => {
+    if (!activeTipTarget) return;
+    const related = e.relatedTarget;
+    if (related && activeTipTarget.contains(related)) return;
+    hideKeyTooltip();
+  });
+
+  sectionsContainer.addEventListener('focusin', (e) => {
+    const info = resolveTipTarget(e.target);
+    if (!info) return;
+    clearTimeout(tipTimer);
+    activeTipTarget = info.target;
+    positionKeyTooltip(info.anchor, info.key);
+  });
+
+  sectionsContainer.addEventListener('focusout', (e) => {
+    if (!activeTipTarget) return;
+    if (e.relatedTarget && activeTipTarget.contains(e.relatedTarget)) return;
+    hideKeyTooltip();
+  });
+
+  window.addEventListener('scroll', hideKeyTooltip, { passive: true });
+  sectionsContainer.addEventListener('click', hideKeyTooltip);
+
+  // Initial render
+  renderAll();
+})();
+</script>
+</body>
+</html>

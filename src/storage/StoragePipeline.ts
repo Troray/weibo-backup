@@ -4,7 +4,7 @@ import { config } from '../config';
 import { logger, formatPostLabel, logColor } from '../utils/logger';
 import { ParsedPost, ParsedComment } from '../scraper/parser';
 import { MediaDownloader } from '../downloader/MediaDownloader';
-import { getDb, initializeSchema, upsertPost, upsertComment } from './db';
+import { getDb, initializeSchema, upsertPost, upsertComment, updatePostCommentSyncMeta } from './db';
 import { appendPostToCsv, appendCommentsToCsv } from './csv';
 import { appendPostToMarkdown } from './markdown';
 
@@ -54,7 +54,7 @@ export class StoragePipeline {
   /**
    * Helper to upsert a daily JSON entry for a post and its comments.
    */
-  private saveDailyJson(post: any, comments: any[], monthDir: string): void {
+  private saveDailyJson(post: any, comments: any[], monthDir: string, options?: { preserveRaw?: boolean }): void {
     const jsonDir = path.join(monthDir, 'json');
     if (!fs.existsSync(jsonDir)) {
       fs.mkdirSync(jsonDir, { recursive: true });
@@ -83,12 +83,49 @@ export class StoragePipeline {
       }
     }
 
+    const existingIndex = dailyPosts.findIndex(item => String(item?.post?.id || '') === String(post.id));
+    let finalPost = post;
+    let finalComments = comments;
+
+    // 当从数据库回读再回写每日 JSON 时，保留原 JSON 中已有的 raw 与未传入的同步元数据
+    if (options?.preserveRaw && existingIndex > -1) {
+      const existingEntry = dailyPosts[existingIndex];
+      const existingPost = existingEntry?.post;
+      if (existingPost) {
+        const patch: Record<string, any> = {};
+        if ((finalPost.raw === null || finalPost.raw === undefined) && existingPost.raw !== undefined && existingPost.raw !== null) {
+          patch.raw = existingPost.raw;
+        }
+        if (finalPost.comments_synced_at === undefined && existingPost.comments_synced_at) {
+          patch.comments_synced_at = existingPost.comments_synced_at;
+        }
+        if (Object.keys(patch).length > 0) {
+          finalPost = { ...finalPost, ...patch };
+        }
+      }
+      if (Array.isArray(existingEntry?.comments) && existingEntry.comments.length > 0) {
+        const rawMap = new Map<string, any>();
+        for (const ec of existingEntry.comments) {
+          if (ec && ec.id && ec.raw !== undefined && ec.raw !== null) {
+            rawMap.set(String(ec.id), ec.raw);
+          }
+        }
+        if (rawMap.size > 0) {
+          finalComments = finalComments.map((c: any) => {
+            if (c && (c.raw === null || c.raw === undefined) && rawMap.has(String(c.id))) {
+              return { ...c, raw: rawMap.get(String(c.id)) };
+            }
+            return c;
+          });
+        }
+      }
+    }
+
     const newEntry = {
-      post,
-      comments
+      post: finalPost,
+      comments: finalComments
     };
 
-    const existingIndex = dailyPosts.findIndex(item => item?.post?.id === post.id);
     if (existingIndex > -1) {
       dailyPosts[existingIndex] = newEntry;
     } else {
@@ -98,7 +135,16 @@ export class StoragePipeline {
     const tempPath = `${jsonPath}.tmp.${process.pid}.${Date.now()}`;
     try {
       fs.writeFileSync(tempPath, JSON.stringify(dailyPosts, null, 2), 'utf8');
-      fs.renameSync(tempPath, jsonPath);
+      try {
+        fs.renameSync(tempPath, jsonPath);
+      } catch (renameErr: any) {
+        if (renameErr?.code === 'EPERM' || renameErr?.code === 'EEXIST' || renameErr?.code === 'EXDEV') {
+          fs.copyFileSync(tempPath, jsonPath);
+          fs.unlinkSync(tempPath);
+        } else {
+          throw renameErr;
+        }
+      }
     } catch (err) {
       try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
       throw err;
@@ -323,6 +369,155 @@ export class StoragePipeline {
     }
 
     logger.info(`  └─ ${logColor.green('✅')} ${label} 微博及 ${enrichedComments.length} 条评论已全部写入 (${syncedTargets.join(' / ') || '无'})`);
+  }
+
+  /**
+   * 仅更新单条微博的评论区与互动统计（不重新下载正文媒体，保留原有本地媒体路径）。
+   */
+  async updatePostCommentsOnly(
+    post: ParsedPost,
+    mergedComments: ParsedComment[],
+    changedComments: ParsedComment[],
+    screenName: string,
+    uid: string,
+    meta: {
+      syncedAt: string;
+      remoteCommentsCount: number;
+      writeFiles: boolean;
+      updateSyncMeta?: boolean;
+    }
+  ): Promise<{ persisted: boolean; syncedTargets: string[]; failedTargets: string[] }> {
+    const { userDir, monthSubDir, monthDir } = this.getStorageDirs(post, screenName);
+    const shouldUpdateSyncMeta = meta.updateSyncMeta !== false && Boolean(meta.syncedAt);
+    const enrichedPost: any = {
+      ...post,
+      user_id: uid,
+      user_name: screenName,
+      local_comments_count: mergedComments.length,
+      remote_comments_count: meta.remoteCommentsCount,
+    };
+    if (shouldUpdateSyncMeta) {
+      enrichedPost.comments_synced_at = meta.syncedAt;
+    }
+
+    // 若本次没有新增或变更评论，仅刷新数据库中的同步时间元数据，避免无谓重写本地文件
+    if (!meta.writeFiles) {
+      if (config.DB_TYPE && shouldUpdateSyncMeta) {
+        try {
+          const db = getDb();
+          await initializeSchema(db);
+          await updatePostCommentSyncMeta(db, post.id, {
+            comments_synced_at: meta.syncedAt,
+            local_comments_count: mergedComments.length,
+            remote_comments_count: meta.remoteCommentsCount,
+            reposts_count: post.reposts_count,
+            comments_count: post.comments_count,
+            attitudes_count: post.attitudes_count,
+          });
+          return { persisted: true, syncedTargets: ['DB'], failedTargets: [] };
+        } catch (dbErr) {
+          logger.error(`更新微博 ${post.id} 评论同步元数据失败:`, dbErr);
+          return { persisted: false, syncedTargets: [], failedTargets: ['DB'] };
+        }
+      }
+      return { persisted: true, syncedTargets: [], failedTargets: [] };
+    }
+
+    // 1. 仅下载新增/尚未有本地路径的评论图片（已存在的自动跳过）
+    let finalMerged = [...mergedComments];
+    let finalChanged = [...changedComments];
+    if (config.DOWNLOAD_COMMENT_MEDIA && finalChanged.length > 0) {
+      const needMedia = finalChanged.filter(c => c.cdn_image && !c.local_image);
+      if (needMedia.length > 0) {
+        try {
+          const commentMediaMap = await this.downloader.downloadCommentMedia(
+            needMedia,
+            userDir,
+            monthSubDir
+          );
+          finalMerged = finalMerged.map(c => {
+            const localPath = commentMediaMap.get(c.id);
+            if (!localPath) return c;
+            return { ...c, local_image: localPath };
+          });
+          finalChanged = finalChanged.map(c => {
+            const localPath = commentMediaMap.get(c.id);
+            if (!localPath) return c;
+            return { ...c, local_image: localPath };
+          });
+        } catch (mediaErr) {
+          logger.error(`为微博 ${post.id} 下载新增评论媒体失败:`, mediaErr);
+        }
+      }
+    }
+
+    const syncedTargets: string[] = [];
+    const failedTargets: string[] = [];
+
+    // 2. 使用事务原子更新数据库（仅写入新增或变更的评论，防止中途异常导致状态不一致）
+    //    若已启用数据库且数据库写入失败，则中止后续本地文件写入，防止 DB 与文件状态分叉。
+    if (config.DB_TYPE) {
+      try {
+        const db = getDb();
+        await initializeSchema(db);
+        await db.transaction(async (trx) => {
+          await upsertPost(trx, enrichedPost);
+          for (const comment of finalChanged) {
+            await upsertComment(trx, comment);
+          }
+        });
+        syncedTargets.push('DB');
+      } catch (dbErr) {
+        failedTargets.push('DB');
+        logger.error(`更新微博 ${post.id} 评论到数据库失败（已跳过本次文件覆写以保持一致）:`, dbErr);
+        return { persisted: false, syncedTargets, failedTargets };
+      }
+    }
+
+    // 3. 更新 CSV（posts.csv 保留原本地媒体路径，comments.csv 支持刷新已存在行的点赞数/内容）
+    if (config.SAVE_TYPES.includes('csv')) {
+      try {
+        await appendPostToCsv(enrichedPost, userDir, monthSubDir);
+        if (finalChanged.length > 0) {
+          await appendCommentsToCsv(finalChanged, userDir, monthSubDir, { updateExisting: true });
+        }
+        syncedTargets.push('CSV');
+      } catch (csvErr) {
+        failedTargets.push('CSV');
+        logger.error(`更新微博 ${post.id} 评论到 CSV 失败:`, csvErr);
+      }
+    }
+
+    // 4. 原地替换 Markdown 评论区
+    if (config.SAVE_TYPES.includes('markdown')) {
+      try {
+        await appendPostToMarkdown(enrichedPost, finalMerged, userDir, monthSubDir, uid);
+        syncedTargets.push('MD');
+      } catch (mdErr) {
+        failedTargets.push('MD');
+        logger.error(`更新微博 ${post.id} 评论到 Markdown 失败:`, mdErr);
+      }
+    }
+
+    // 5. 原地替换每日 JSON（保留已有 raw 字段）
+    if (config.SAVE_TYPES.includes('json')) {
+      try {
+        this.saveDailyJson(enrichedPost, finalMerged, monthDir, { preserveRaw: true });
+        syncedTargets.push('JSON');
+      } catch (jsonErr) {
+        failedTargets.push('JSON');
+        logger.error(`更新微博 ${post.id} 评论到 JSON 失败:`, jsonErr);
+      }
+    }
+
+    const label = formatPostLabel(post.time, post.id);
+    if (syncedTargets.length > 0) {
+      logger.info(`  └─ ${logColor.green('🔄')} ${label} 评论区已合并更新（总 ${finalMerged.length} 条 | 变更 ${finalChanged.length} 条 | ${syncedTargets.join(' / ')}${failedTargets.length ? ` | 失败: ${failedTargets.join('/')}` : ''}）`);
+    } else if (failedTargets.length > 0) {
+      logger.error(`  └─ ${logColor.red('❌')} ${label} 评论区全部存储目标写入失败（${failedTargets.join(' / ')}）`);
+    }
+    const persisted = syncedTargets.length > 0 || failedTargets.length === 0;
+    return { persisted, syncedTargets, failedTargets };
   }
 
   /**

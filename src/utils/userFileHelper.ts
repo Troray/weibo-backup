@@ -371,10 +371,11 @@ export function writeUsers(entries: UserEntry[]): void {
         ];
         if (entry.endDate) {
           parts.push(entry.endDate);
-        }
-        // Trim empty trailing parts to keep format clean
-        while (parts.length > 1 && !parts[parts.length - 1]) {
-          parts.pop();
+        } else {
+          // Trim empty trailing parts to keep format clean when no endDate is set
+          while (parts.length > 1 && !parts[parts.length - 1]) {
+            parts.pop();
+          }
         }
       }
       return parts.join(' | ');

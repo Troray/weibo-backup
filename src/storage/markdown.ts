@@ -196,7 +196,16 @@ export async function appendPostToMarkdown(
     const tempPath = `${mdPath}.tmp.${process.pid}.${Date.now()}`;
     try {
       fs.writeFileSync(tempPath, updatedContent, 'utf8');
-      fs.renameSync(tempPath, mdPath);
+      try {
+        fs.renameSync(tempPath, mdPath);
+      } catch (renameErr: any) {
+        if (renameErr?.code === 'EPERM' || renameErr?.code === 'EEXIST' || renameErr?.code === 'EXDEV') {
+          fs.copyFileSync(tempPath, mdPath);
+          fs.unlinkSync(tempPath);
+        } else {
+          throw renameErr;
+        }
+      }
       logger.debug(`微博 ${post.id}（含 ${comments.length} 条评论）已成功更新覆盖到 Markdown 日报文件: ${mdPath}`);
       return;
     } catch (err) {
@@ -224,20 +233,21 @@ export async function appendPostToMarkdown(
 }
 
 /**
- * Format ISO datetime string to YYYY-MM-DD HH:mm:ss in local time
+ * Format ISO datetime string to YYYY-MM-DD HH:mm:ss in UTC+8 (Beijing time)
  */
 function formatCommentTime(isoStr: string): string {
   if (!isoStr) return '';
   try {
     const d = new Date(isoStr);
     if (!isNaN(d.getTime())) {
+      const bj = new Date(d.getTime() + 8 * 60 * 60 * 1000);
       const pad = (num: number) => String(num).padStart(2, '0');
-      const y = d.getFullYear();
-      const m = pad(d.getMonth() + 1);
-      const day = pad(d.getDate());
-      const h = pad(d.getHours());
-      const min = pad(d.getMinutes());
-      const s = pad(d.getSeconds());
+      const y = bj.getUTCFullYear();
+      const m = pad(bj.getUTCMonth() + 1);
+      const day = pad(bj.getUTCDate());
+      const h = pad(bj.getUTCHours());
+      const min = pad(bj.getUTCMinutes());
+      const s = pad(bj.getUTCSeconds());
       return `${y}-${m}-${day} ${h}:${min}:${s}`;
     }
   } catch { }

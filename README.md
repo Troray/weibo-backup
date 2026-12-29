@@ -31,6 +31,10 @@
    - 抓取完成后自动调用你的外部脚本（Python / Shell / PowerShell）或命令行工具（如 `rclone`）；
    - 轻松实现将本地备份自动化同步至 Alist、OneDrive、百度网盘、阿里云盘或远程 NAS；
    - 支持智能判定触发策略（如仅当有新内容时才同步）、阶梯超时熔断保护，并将网盘上传摘要合并推送至 Telegram 通知与终端日志。
+8. **🔄 旧微博评论增量回访更新**：
+   - 微博刚发出来时往往只有几条评论，后续几天才会陆续增加。开启回访后，程序会定期回访旧微博并合并新增评论与楼中楼回复（不重下正文和媒体，不丢历史评论）；
+   - 支持 `incremental`（按时间倒序增量早停，省流量）与 `merge`（全量合并去重）两种策略，可跟随定时主任务串行执行，也可独立设定回访时间；
+   - 配合 SQLite 数据库（可用迁移脚本导入历史 JSON）即可加速筛选并记录同步冷却时间。
 
 ---
 
@@ -46,10 +50,11 @@ weibo-backup/
 │   ├── downloader/            # 核心下载器：负责把图片、视频、实况照片多线程下载到本地
 │   ├── storage/               # 负责把抓到的内容存成 Markdown、表格、数据库、JSON
 │   └── utils/                 # 各种辅助工具（日志、Telegram机器人、时间转换等）
-├── scripts/                   # 任务后置扩展脚本示例（包含 Python 与 Shell 网盘同步范式）
+├── scripts/                   # 辅助脚本（后置网盘同步示例、JSON 迁移 SQLite 等）
 ├── output/                    # 默认下载下来的所有内容都存在这里
 ├── userid.txt                 # 你想抓哪些博主？把他们的数字 ID 写在这个文件里
 ├── state.json                 # 扫码成功后自动生成的登录凭据（注意不要发给别人）
+├── config-editor.html         # 双击即可打开的可视化 .env 配置工作台（免安装/离线可用）
 ├── .env.example               # 配置项参考模板
 ├── .env                       # 你的专属配置文件（开关、下载选项都在这里调）
 ├── package.json               # 项目配置文件
@@ -71,7 +76,12 @@ pnpm install
 ```
 
 ### 第三步：生成配置文件
-复制一份配置模板：
+最推荐的方式是直接双击打开项目根目录下的 **`config-editor.html`**（无需启动服务，完全离线运行）：
+- 在网页里通过开关、下拉和输入框可视化配置全部 **60 项**选项；
+- 支持导入或粘贴已有 `.env`，自带跨选项生效提醒、默认示例与实时差异对比；
+- 配好后点击右上角「**预览 / 导出**」，下载（或复制）保存为项目根目录的 `.env` 即可。
+
+当然，也可以手动复制一份配置模板后用文本编辑器修改：
 ```bash
 # Windows PowerShell 下执行：
 copy .env.example .env
@@ -136,6 +146,7 @@ node dist/index.js
 | `-c <目标>` | `--crawl-post` | **定向抓取**。目标可以是一条微博的网页链接、短码、或者某一天。 |
 | `-d <目标>` | `--delete-post` | **定向删除**。把某条微博或某一天的本地文件、数据库记录全部清理干净。 |
 | `-p [UID]` | `--profile` | **博主资料归档**。定向获取/更新博主个人详细资料档案，并下载超清原画头像与手机/电脑端主页背景图。 |
+| `-uc [目标]` | `--update-comments` | **旧微博评论回访**。单独回访更新已有微博的评论区（不重下正文媒体，保留历史评论）；可配合 `--days`、`--lookback-mode`、`--mode`、`--force` 使用。 |
 | `-u <UID>` | `--uid` | **指定博主**。如果名单里有很多人，通过这个参数指定到底操作哪位博主。 |
 | `-h` | `--help` | 显示帮助说明手册。 |
 
@@ -228,24 +239,72 @@ node dist/index.js -p
 
 ---
 
+### 6. 旧微博评论增量回访更新 (`--update-comments` / `-uc`)
+
+专门用于回访**本地已经保存过**的旧微博并补齐新增评论（只更新评论区和互动数，不会重新下载正文或媒体，也不会覆盖已有历史评论）：
+
+```bash
+# 1. 按 .env 默认配置批量回访（默认 exact_day + 3 天前 + incremental 增量早停阈值 20）：
+node dist/index.js --update-comments
+# 或简写：
+node dist/index.js -uc
+
+# 2. 只回访某一位博主最近 14 天的微博：
+node dist/index.js -uc --days 14 -u 1234567890
+
+# 3. 只回访“正好 3 天前那一天”的微博（exact_day 模式）：
+node dist/index.js -uc --days 3 --lookback-mode exact_day
+
+# 4. 使用 merge 全量合并模式并强制跳过“无增长/冷却”检测：
+node dist/index.js -uc --days 7 --mode merge --force
+
+# 5. 定向更新某一条微博的评论区（支持网页链接 / 短码 / MID）：
+node dist/index.js -uc "https://weibo.com/1234567890/ABC123xyz"
+```
+
+> **💡 历史 JSON 迁移 SQLite（可选）**：
+> 如果之前只保存了本地 JSON 归档、现在想开启 SQLite 提升回访效率并支持冷却间隔，可先执行迁移脚本：
+> ```bash
+> # 先预览待迁移数量（不写库）：
+> node scripts/migrate_json_to_sqlite.js --dry-run
+>
+> # 正式迁移（默认读取 ./output 写入 ./weibo.sqlite，可通过 --output / --db 指定路径）：
+> node scripts/migrate_json_to_sqlite.js --output ./output --db ./output/weibo.sqlite
+>
+> # 常用可选参数：
+> #   --insert-only   仅插入新记录，跳过数据库里已存在的微博/评论
+> #   --mark-synced   为没有同步时间戳的历史微博补写当前时间，避免首次全量重刷
+> ```
+
+---
+
 ## ⚙️ 配置文件有哪些选项？(`.env` 人话版说明)
 
-用文本编辑器打开 `.env` 文件，你可以自由调整各种开关。这里用大白话列出常见的设置：
+推荐直接双击打开 **`config-editor.html`** 可视化调整，也可以用文本编辑器直接改 `.env` 文件。这里用大白话列出常用设置：
 
-```
-> 💡 小提示： 配置文件中，true就是要的意思，false就是不要的意思。
-```
+> 💡 小提示：配置文件中，`true` 就是开启，`false` 就是关闭；带有 `#` 开头的行是注释，程序会沿用内置默认值。
 
 ### 1. 抓取与内容偏好
 - `USER_ID_LIST=userid.txt`：你的博主名单文件，一般默认填 `userid.txt` 即可。
+- `START_DATE` / `END_DATE`：如果你想统一抓某个固定时间段（比如 `2026-01-01`），可以在这里填写；留空则使用主页增量模式。`DATE_ORDER`（可选 `asc` / `desc`）控制按日期遍历的顺序。
 - `ONLY_ORIGINAL=false`：**是否只抓原创**？如果改成 `true`，博主转发别人的微博就会被直接忽略。
-- `SCRAPE_COMMENTS=true`：**要不要顺便把评论区也抓下来**？不想存评论可以设为 `false`。
+- `SCRAPE_COMMENTS=false`：**要不要顺便把评论区也抓下来**？默认关闭；设为 `true` 后抓取正文时同步抓评论。
 - `MAX_COMMENTS_PER_POST=50`：每条微博最多抓多少条评论？默认 50 条；填 `0` 表示不限数量尽量多抓。
 - `COMMENT_FLOW=0`：**评论排序抓取模式**。`0`=按热度排序（默认推荐，适合绝大多数大V/明星博主，避免因控评/过滤导致只抓到几条评论），`1`=按时间排序。在热度模式下，若未达到抓取上限，系统还会自动衔接时间线补全更多评论。
 - `MAX_SUB_COMMENTS_PER_COMMENT=50`：单条主评论最大抓取的楼中楼（二级回复）数量。
-- `START_DATE` / `END_DATE`：如果你想统一抓某个固定时间段（比如想把 2026 年初到现在的都存一遍），可以在这里填 `2026-01-01`，平时不限制留空即可。
+- `COMMENT_CHUNKING_THRESHOLD=200`：评论分批暂存阈值（`0` 关闭分批）。
+- `REQUEST_DELAY_MIN=1500` / `REQUEST_DELAY_MAX=3000`：请求评论时的随机延迟区间（毫秒），避免请求过快。
 
-### 2. 媒体（图片/视频/实况/语音）下载开关
+### 2. 旧微博评论增量回访（可选）
+- `AUTO_UPDATE_COMMENTS=false`：是否开启定时自动回访更新旧微博评论区（启用时强烈建议同时开启 `DB_TYPE=sqlite`）。
+- `COMMENT_UPDATE_SCHEDULE_MODE=after_crawl`：调度模式。`after_crawl`=跟随定时主任务（`SCHEDULE_CRAWL_TIME`）结束后自动回访；`standalone`=独立定时回访（需同时开启 `DAEMON_MODE=true` 并在 `SCHEDULE_COMMENT_UPDATE_TIME` 中填写北京时间 `HH:MM`）。
+- `COMMENT_UPDATE_LOOKBACK_DAYS=3` / `COMMENT_UPDATE_LOOKBACK_MODE=exact_day`：回访天数与窗口模式。`exact_day`=仅回访正好 N 天前那一天（默认，零重叠、请求最少）；`range`=回访过去 N 天至今天（`0` 表示全部历史）。
+- `COMMENT_UPDATE_MODE=incremental`：回访策略。`incremental`=按时间倒序增量抓取，连续遇到 `COMMENT_UPDATE_EARLY_STOP_COUNT`（默认 `20`，对齐接口单页 `count=20`）条已存在主评后早停（大博主调大到 `50`/`100` 时请同步调高 `MAX_COMMENTS_PER_POST`）；`merge`=全量重抓并与本地合并去重。
+- `COMMENT_UPDATE_MIN_INTERVAL_HOURS=0`：单条微博两次评论同步的最小冷却小时数（`0` 不限制，需启用数据库才生效；若每天多次触发定时任务，建议设为 `24`）。
+
+> 💡 如果以前只保存过 JSON 归档、现在想启用 SQLite 配合评论回访，可手动执行一次：`node scripts/migrate_json_to_sqlite.js`。
+
+### 3. 媒体（图片/视频/实况/语音）下载开关
 - `DOWNLOAD_ORIGINAL_IMAGES=true`：原创微博里的大图要不要下载到本地？
 - `DOWNLOAD_ORIGINAL_VIDEOS=true`：原创微博里的视频要不要下载？
 - `DOWNLOAD_ORIGINAL_LIVEPHOTOS=true`：原创微博里的 Live Photo 实况动图要不要下载？
@@ -257,16 +316,22 @@ node dist/index.js -p
 - `DOWNLOAD_COMMENT_MEDIA=false`：评论区里网友附带的表情包/图片要不要下载？
 - `CONCURRENT_DOWNLOADS=10`：同时下载多少个文件？数字越大下载越快，一般 5 到 15 就很合适。
 
-### 3. 数据存在哪里？
+### 4. 本地文件导出与数据库连接
 - `OUTPUT_DIR=./output`：抓下来的所有东西默认存到当前目录的 `output` 文件夹里。
-- `SAVE_TYPES=csv,json,markdown`：你想保留哪些格式？写哪个就存哪个，用逗号隔开。
-- `DB_TYPE=sqlite`：数据库类型，默认是单文件 SQLite，不需要额外安装任何数据库服务端；如果不需要也可以留空。
+- `SAVE_TYPES=csv,json,markdown`：本地保存格式，用逗号隔开（若原 `.env` 未写此项，运行时默认仅保存 `csv`；显式留空则不保存本地格式文件）。
+- `DB_TYPE=`：数据库类型（`sqlite` / `mysql` / `postgres`），默认留空表示不启用；开启旧微博评论回访时推荐设为 `sqlite`。
+- `DB_URI=weibo.sqlite`：SQLite 填本地文件路径（如 `weibo.sqlite`；在 `config-editor.html` 中选中 SQLite 时默认会自动拼接为 `<OUTPUT_DIR>/weibo.sqlite`）；MySQL / PostgreSQL 填标准连接 URI（如 `mysql://user:pass@localhost:3306/db`、`postgres://user:pass@localhost:5432/db`，**不要**填 `http://`）。
+- `DB_SSL=`（可选）：留空会自动识别连接串中的 `ssl-mode` / `sslmode` 参数或 `DB_SSL_CA` 证书；也可显式设为 `true` / `false`。
+- `DB_SSL_REJECT_UNAUTHORIZED=true`（可选）：留空/注释默认 `true`（严格校验证书）；使用自签名证书链的云数据库可显式设为 `false`。
 
-### 4. 其它设置
-- `LOGIN_MODE=TERMINAL_QR`：登录模式。在本地电脑运行推荐 `TERMINAL_QR`，控制台里直接出二维码。
+### 5. 登录、会话与其它设置
+- `LOGIN_MODE=TERMINAL_QR`：登录模式。在本地电脑运行推荐 `TERMINAL_QR`（控制台直接出二维码）；VPS 建议配合 `LOCAL_SYNC` 或 `BOT_NOTIFY`。扫码授权超时已内置固定为 **3 分钟**（对齐微博二维码服务端有效期），无需额外配置。
+- `STATE_FILE=state.json`：登录凭证文件路径。
+- `WEIBO_SAVESTATE=180`：**登录态保持天数**，默认 `180` 天（留空/注释同样按 `180` 天生效）。
+- `WEIBO_SESSION_REFRESH_ENABLED=true`：**自动续期与心跳检查**，默认启用（实际会在开启 `DAEMON_MODE=true` 守护进程模式时运行）；检查间隔 `WEIBO_SESSION_REFRESH_INTERVAL` 默认 `12h`。
 - `HTTP_PROXY=`：网络代理。如果你的服务器在国外或者连某些通知需要走代理，可以填类似 `http://127.0.0.1:7890`。
 
-### 5. 任务后置扩展脚本与网盘同步配置 (可选)
+### 6. 任务后置扩展脚本与网盘同步配置 (可选)
 - `POST_SCRIPT_COMMAND=`：外部脚本路径或执行命令（留空表示不启用）。例如：`scripts/post_hook_example.py`、`rclone sync ./output onedrive:/weibo-backup`
 - `POST_SCRIPT_TRIGGER=has_new_data`：触发策略。支持 `has_new_data`（仅当有新博文或新图片视频保存到本地时触发，默认推荐）、`success`（只要成功即触发）、`always`（始终触发）、`failure`（仅失败时触发）
 - `POST_SCRIPT_WAIT=true`：是否等待脚本执行完毕并将执行状态与摘要合并推送至 Telegram 报告
@@ -289,6 +354,7 @@ node dist/index.js -p
 | `/c` | `<网址/短码/日期> [UID]` | **远程定向抓取**某条微博或某一整天 |
 | `/d` | `<网址/短码/日期> [UID]` | **远程定向删除**某条微博或某一天的备份 |
 | `/p` 或 `/profile` | `[UID]` | **远程归档资料**。获取/更新博主完整资料档案与超清原画背景图 (单博主可省略 UID) |
+| `/uc` 或 `/update_comments` | `[链接/BID/MID \| 天数]` | **远程评论回访**。留空按默认配置批量回访；传数字指定回访天数；传微博链接/ID 单独更新该条评论区 |
 | `/user list` | *(无)* | 查看现在正在追踪哪些博主，以及分别抓到了哪天 |
 | `/user add` | `<UID> <名字>` | 临时添加一个新的博主进去追踪 |
 | `/user del` | `<UID>` | 把某个博主从名单里移除 |

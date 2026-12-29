@@ -46,7 +46,8 @@ export class Notifier {
    * Send a photo (e.g. QR code screenshot) to configured notification channels
    */
   static async sendPhoto(filePath: string, caption?: string): Promise<void> {
-    logger.info(`[Notification Photo] File: ${filePath}, Caption: ${caption || ''}`);
+    const safeCaption = caption ? caption.replace(/原始链接:.*$/gm, '原始链接: [REDACTED]') : '';
+    logger.info(`[Notification Photo] File: ${filePath}, Caption: ${safeCaption}`);
 
     const promises: Promise<void>[] = [];
 

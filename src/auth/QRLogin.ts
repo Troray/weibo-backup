@@ -41,6 +41,7 @@ export class QRLogin {
         };
 
         const currentOptions = {
+          timeout: 15000,
           ...options,
           url: targetUrl,
           headers,
@@ -159,7 +160,7 @@ export class QRLogin {
         console.log(`>>> 二维码已通过机器人发送。截图保存在 ${tempQrPath} <<<`);
       }
 
-      const timeoutMs = config.LOGIN_QR_TIMEOUT || 300000;
+      const timeoutMs = 3 * 60 * 1000; // 固定 3 分钟超时（对齐微博二维码服务端有效期）
       logger.info(`[QRLogin] 正在等待用户扫码授权（限时 ${Math.round(timeoutMs / 60000)} 分钟）...`);
       let alt = '';
       const pollStartTime = Date.now();
@@ -215,7 +216,7 @@ export class QRLogin {
       }
 
       logger.info('[QRLogin] 正在与 SSO 登录系统交换安全令牌并同步会话...');
-      const savestate = config.WEIBO_SAVESTATE || 30;
+      const savestate = config.WEIBO_SAVESTATE || 180;
       const loginUrl = `https://login.sina.com.cn/sso/login.php?entry=miniblog&crossdomain=1&gateway=1&savestate=${savestate}&alt=${alt}`;
 
       const extractAndVisitTickets = async (html: string) => {
