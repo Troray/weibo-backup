@@ -899,6 +899,9 @@
     box-shadow: 0 4px 14px var(--color-shadow-lg);
     pointer-events: none;
     white-space: nowrap;
+    max-width: min(460px, calc(100vw - 20px));
+    overflow: hidden;
+    text-overflow: ellipsis;
     opacity: 0;
     transform: translateY(3px);
     transition: opacity 110ms var(--ease-out), transform 110ms var(--ease-out);
@@ -4852,8 +4855,19 @@
     const boolBtn = e.target.closest('[data-toggle-bool]');
     if (boolBtn) {
       const k = boolBtn.dataset.toggleBool;
-      state.values[k] = parseBool(state.values[k]) ? 'false' : 'true';
+      const nextVal = parseBool(state.values[k]) ? 'false' : 'true';
+      state.values[k] = nextVal;
       state.missingFromImport.delete(k);
+      if (nextVal === 'true') {
+        if (k === 'SCRAPE_COMMENTS') {
+          SCRAPE_COMMENT_KEYS.forEach(ck => state.missingFromImport.delete(ck));
+        } else if (k === 'AUTO_UPDATE_COMMENTS') {
+          AUTO_UPDATE_KEYS.forEach(ck => {
+            if ((state.values[ck] ?? '').trim() !== '') state.missingFromImport.delete(ck);
+          });
+          SCRAPE_COMMENT_KEYS.forEach(ck => state.missingFromImport.delete(ck));
+        }
+      }
       if (state.activeView === 'missing' && state.missingFromImport.size === 0) state.activeView = 'all';
       state.dirty = true;
       recomputeErrors();
@@ -5153,8 +5167,22 @@
     keyTooltip.setAttribute('aria-hidden', 'true');
   };
 
-  const positionKeyTooltip = (anchorEl, key) => {
-    keyTooltip.textContent = key;
+  const formatTooltipText = (key) => {
+    const f = FIELD_MAP[key];
+    if (!f) return key;
+    const rawVal = String(state.values[key] ?? '').replace(/[\r\n]/g, '');
+    const isRemoteDb = key === 'DB_URI' && ['mysql', 'postgres'].includes((state.values.DB_TYPE || '').trim().toLowerCase());
+    const isSecret = key === 'DB_URI' ? isRemoteDb : Boolean(f.sensitive);
+    const isRevealed = state.revealedSecrets.has(key);
+    let displayVal = rawVal.trim() === ''
+      ? '(空)'
+      : (isSecret && !isRevealed ? '••••••' : formatEnvValue(rawVal));
+    if (displayVal.length > 60) displayVal = `${displayVal.slice(0, 57)}…`;
+    return `${key}=${displayVal}`;
+  };
+
+  const positionKeyTooltip = (anchorEl, text) => {
+    keyTooltip.textContent = text;
     keyTooltip.setAttribute('aria-hidden', 'false');
     keyTooltip.classList.add('visible');
     const rect = anchorEl.getBoundingClientRect();
@@ -5172,12 +5200,25 @@
   };
 
   const resolveTipTarget = (el) => {
+    const optEl = el.closest('.option-card[data-set-key], .seg-btn[data-set-key]');
+    if (optEl) {
+      const val = optEl.dataset.setVal ?? '';
+      return { target: optEl, anchor: optEl, text: val === '' ? '(空)' : val };
+    }
+    const saveEl = el.closest('[data-toggle-save-type]');
+    if (saveEl) {
+      return { target: saveEl, anchor: saveEl, text: saveEl.dataset.toggleSaveType };
+    }
     const mediaCell = el.closest('[data-tooltip-key]');
-    if (mediaCell) return { target: mediaCell, anchor: mediaCell, key: mediaCell.dataset.tooltipKey };
+    if (mediaCell) {
+      const k = mediaCell.dataset.tooltipKey;
+      return { target: mediaCell, anchor: mediaCell, text: formatTooltipText(k) };
+    }
     const fieldEl = el.closest('[data-field-key]');
     if (fieldEl) {
       const labelEl = fieldEl.querySelector('.field-label') || fieldEl;
-      return { target: fieldEl, anchor: labelEl, key: fieldEl.dataset.fieldKey };
+      const k = fieldEl.dataset.fieldKey;
+      return { target: fieldEl, anchor: labelEl, text: formatTooltipText(k) };
     }
     return null;
   };
@@ -5189,7 +5230,7 @@
     clearTimeout(tipTimer);
     activeTipTarget = info.target;
     tipTimer = setTimeout(() => {
-      if (activeTipTarget === info.target) positionKeyTooltip(info.anchor, info.key);
+      if (activeTipTarget === info.target) positionKeyTooltip(info.anchor, info.text);
     }, 140);
   });
 
@@ -5205,7 +5246,7 @@
     if (!info) return;
     clearTimeout(tipTimer);
     activeTipTarget = info.target;
-    positionKeyTooltip(info.anchor, info.key);
+    positionKeyTooltip(info.anchor, info.text);
   });
 
   sectionsContainer.addEventListener('focusout', (e) => {
