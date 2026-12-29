@@ -5,6 +5,46 @@ import { config } from '../config';
 import { logger } from '../utils/logger';
 
 let dbInstance: Knex | null = null;
+const initializedDbs = new WeakSet<Knex>();
+const schemaInitPromises = new WeakMap<Knex, Promise<void>>();
+
+function safeDecodeURIComponent(val: string): string {
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+}
+
+function buildMysqlConnectionWithSsl(sanitizedUri: string, ssl: Record<string, any>): Knex.MySqlConnectionConfig {
+  let u: URL;
+  try {
+    u = new URL(sanitizedUri);
+  } catch {
+    throw new Error('MySQL 连接串格式非法，无法安全配置 SSL 连接（已隐藏原始 URI 防止密码泄露）。请检查特殊字符是否已进行 URL 编码。');
+  }
+  const conn: Record<string, any> = {
+    host: safeDecodeURIComponent(u.hostname).replace(/^\[|\]$/g, ''),
+    port: u.port ? parseInt(u.port, 10) : 3306,
+    user: safeDecodeURIComponent(u.username),
+    password: safeDecodeURIComponent(u.password),
+    database: safeDecodeURIComponent(u.pathname.replace(/^\//, '')),
+    ssl,
+  };
+  const passthrough = ['charset', 'timezone', 'connectTimeout', 'dateStrings', 'supportBigNumbers', 'bigNumberStrings'];
+  for (const key of passthrough) {
+    const val = u.searchParams.get(key);
+    if (val !== null) {
+      if (key === 'connectTimeout') {
+        const parsed = parseInt(val, 10);
+        if (!Number.isNaN(parsed) && parsed >= 0) conn[key] = parsed;
+      } else {
+        conn[key] = val === 'true' ? true : (val === 'false' ? false : val);
+      }
+    }
+  }
+  return conn;
+}
 
 /**
  * 规范化并清洗 MySQL 连接配置：
@@ -35,8 +75,11 @@ export function resolveMysqlConnection(): string | Knex.MySqlConnectionConfig {
     }
 
     if (sslModeParam !== null) {
-      if (sslModeParam.toLowerCase() === 'disable') {
+      const modeLower = sslModeParam.toLowerCase();
+      if (modeLower === 'disable') {
         if (sslRequested === undefined) sslRequested = false;
+      } else if (modeLower === 'prefer' || modeLower === 'allow') {
+        // Leave sslRequested undefined so non-SSL local servers keep working unless DB_SSL=true
       } else {
         if (sslRequested === undefined) sslRequested = true;
       }
@@ -55,6 +98,8 @@ export function resolveMysqlConnection(): string | Knex.MySqlConnectionConfig {
 
     if (/[\?&]ssl-?mode=disable(?:&|$)/i.test(rawUri)) {
       if (sslRequested === undefined) sslRequested = false;
+    } else if (/[\?&]ssl-?mode=(prefer|allow)(?:&|$)/i.test(rawUri)) {
+      // Leave sslRequested undefined for prefer/allow
     } else if (/[\?&]ssl-?mode=[^&]+/i.test(rawUri)) {
       if (sslRequested === undefined) sslRequested = true;
     }
@@ -78,37 +123,24 @@ export function resolveMysqlConnection(): string | Knex.MySqlConnectionConfig {
     logger.info('已自动处理并剥离 MySQL 连接串中不被 mysql2 驱动直接支持的 ssl-mode/ssl 参数，避免触发驱动警告。');
   }
 
-function buildMysqlConnectionWithSsl(sanitizedUri: string, ssl: Record<string, any>) {
-  try {
-    const u = new URL(sanitizedUri);
-    return {
-      host: u.hostname,
-      port: u.port ? parseInt(u.port, 10) : 3306,
-      user: decodeURIComponent(u.username),
-      password: decodeURIComponent(u.password),
-      database: u.pathname.replace(/^\//, ''),
-      ssl,
-    };
-  } catch {
-    logger.warn('无法解析 MySQL 连接串为标准 URL，将回退使用原始连接串。');
+  // 0. 显式禁用 SSL（DB_SSL=false 或 URI ?ssl=false/sslmode=disable）优先级最高
+  if (config.DB_SSL === false) {
     return sanitizedUri;
   }
-}
 
   // 1. 自定义 CA 证书：若配置了 DB_SSL_CA，优先加载证书并启用安全 SSL 连接
   if (config.DB_SSL_CA) {
     const caPath = path.isAbsolute(config.DB_SSL_CA)
       ? config.DB_SSL_CA
       : path.resolve(process.cwd(), config.DB_SSL_CA);
-    if (fs.existsSync(caPath)) {
-      logger.info(`已加载自定义 MySQL SSL CA 证书: ${caPath}`);
-      return buildMysqlConnectionWithSsl(sanitizedUri, {
-        ca: fs.readFileSync(caPath),
-        rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
-      });
-    } else {
-      logger.warn(`指定的 DB_SSL_CA 证书文件不存在: ${caPath}，将使用连接串默认设置。`);
+    if (!fs.existsSync(caPath)) {
+      throw new Error(`指定的 DB_SSL_CA 证书文件不存在: ${caPath}（已拒绝静默降级为明文连接）。`);
     }
+    logger.info(`已加载自定义 MySQL SSL CA 证书: ${caPath}`);
+    return buildMysqlConnectionWithSsl(sanitizedUri, {
+      ca: fs.readFileSync(caPath),
+      rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
+    });
   }
 
   // 2. 若显式或推导需要启用 SSL（如云数据库的 ssl-mode 参数或 DB_SSL=true）
@@ -128,7 +160,7 @@ function buildMysqlConnectionWithSsl(sanitizedUri: string, ssl: Record<string, a
  * 1. 本地 / 内网环境（默认）：未指定 SSL 模式且无 CA 证书时，保持原生纯文本传输；
  * 2. 兼容云服务商（如 Aiven, Supabase, Neon）连接串中自带的 sslmode / ssl-mode / ssl 参数；
  * 3. 剥离 query 中的 sslmode，避免 pg 驱动内部覆盖 rejectUnauthorized 选项并引发 self-signed certificate in certificate chain 错误；
- * 4. 支持 DB_SSL_REJECT_UNAUTHORIZED（默认为 false 兼容云端自签名证书）；
+ * 4. 支持 DB_SSL_REJECT_UNAUTHORIZED（默认为 true；若连接自签名云数据库证书链请显式设为 false）；
  * 5. 支持 DB_SSL_CA 自定义证书加载；
  * 6. 支持 DB_SSL 环境变量显式强控。
  */
@@ -154,8 +186,11 @@ export function resolvePostgresConnection(): string | Knex.PgConnectionConfig {
     }
 
     if (sslModeParam !== null) {
-      if (sslModeParam.toLowerCase() === 'disable') {
+      const modeLower = sslModeParam.toLowerCase();
+      if (modeLower === 'disable') {
         if (sslRequested === undefined) sslRequested = false;
+      } else if (modeLower === 'prefer' || modeLower === 'allow') {
+        // Leave sslRequested undefined so non-SSL local servers keep working unless DB_SSL=true
       } else {
         if (sslRequested === undefined) sslRequested = true;
       }
@@ -174,6 +209,8 @@ export function resolvePostgresConnection(): string | Knex.PgConnectionConfig {
 
     if (/[\?&]ssl-?mode=disable(?:&|$)/i.test(rawUri)) {
       if (sslRequested === undefined) sslRequested = false;
+    } else if (/[\?&]ssl-?mode=(prefer|allow)(?:&|$)/i.test(rawUri)) {
+      // Leave sslRequested undefined for prefer/allow
     } else if (/[\?&]ssl-?mode=[^&]+/i.test(rawUri)) {
       if (sslRequested === undefined) sslRequested = true;
     }
@@ -193,23 +230,27 @@ export function resolvePostgresConnection(): string | Knex.PgConnectionConfig {
     }
   }
 
+  // 0. 显式禁用 SSL（DB_SSL=false）优先级最高
+  if (config.DB_SSL === false) {
+    return sanitizedUri;
+  }
+
   // 1. 自定义 CA
   if (config.DB_SSL_CA) {
     const caPath = path.isAbsolute(config.DB_SSL_CA)
       ? config.DB_SSL_CA
       : path.resolve(process.cwd(), config.DB_SSL_CA);
-    if (fs.existsSync(caPath)) {
-      logger.info(`已加载自定义 PostgreSQL SSL CA 证书: ${caPath}`);
-      return {
-        connectionString: sanitizedUri,
-        ssl: {
-          ca: fs.readFileSync(caPath),
-          rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
-        },
-      } as any;
-    } else {
-      logger.warn(`指定的 DB_SSL_CA 证书文件不存在: ${caPath}，将使用基础 SSL 设置。`);
+    if (!fs.existsSync(caPath)) {
+      throw new Error(`指定的 DB_SSL_CA 证书文件不存在: ${caPath}（已拒绝静默降级为明文连接）。`);
     }
+    logger.info(`已加载自定义 PostgreSQL SSL CA 证书: ${caPath}`);
+    return {
+      connectionString: sanitizedUri,
+      ssl: {
+        ca: fs.readFileSync(caPath),
+        rejectUnauthorized: config.DB_SSL_REJECT_UNAUTHORIZED,
+      },
+    } as any;
   }
 
   // 2. 启用 SSL
@@ -274,6 +315,20 @@ export function getDb(): Knex {
 }
 
 export async function initializeSchema(db: Knex): Promise<void> {
+  if (initializedDbs.has(db)) return;
+  const inflight = schemaInitPromises.get(db);
+  if (inflight) return inflight;
+
+  const task = initializeSchemaInternal(db).then(() => {
+    initializedDbs.add(db);
+  }).finally(() => {
+    schemaInitPromises.delete(db);
+  });
+  schemaInitPromises.set(db, task);
+  return task;
+}
+
+async function initializeSchemaInternal(db: Knex): Promise<void> {
   // Create posts table
   const hasPosts = await db.schema.hasTable('posts');
   if (!hasPosts) {
@@ -302,6 +357,9 @@ export async function initializeSchema(db: Knex): Promise<void> {
       table.string('retweeted_id');
       table.string('retweeted_user');
       table.text('retweeted_content');
+      table.string('comments_synced_at');
+      table.integer('local_comments_count');
+      table.integer('remote_comments_count');
       table.timestamps(true, true);
     });
     logger.info('Table "posts" created.');
@@ -322,6 +380,15 @@ export async function initializeSchema(db: Knex): Promise<void> {
         table.text('poll');
       });
       logger.info('Migrated table "posts": added poll column.');
+    }
+    const hasCommentsSyncedAtCol = await db.schema.hasColumn('posts', 'comments_synced_at');
+    if (!hasCommentsSyncedAtCol) {
+      await db.schema.alterTable('posts', (table) => {
+        table.string('comments_synced_at');
+        table.integer('local_comments_count');
+        table.integer('remote_comments_count');
+      });
+      logger.info('Migrated table "posts": added comment sync metadata columns.');
     }
   }
 
@@ -393,8 +460,8 @@ export async function initializeSchema(db: Knex): Promise<void> {
 }
 
 export async function upsertPost(db: Knex, post: any): Promise<void> {
-  const existing = await db('posts').where({ id: post.id }).first();
-  const dbData = {
+  const now = new Date();
+  const dbData: Record<string, any> = {
     id: post.id,
     user_id: post.user_id,
     user_name: post.user_name,
@@ -421,22 +488,49 @@ export async function upsertPost(db: Knex, post: any): Promise<void> {
     retweeted_content: post.retweeted_content,
   };
 
-  if (existing) {
-    await db('posts').where({ id: post.id }).update({
-      ...dbData,
-      updated_at: new Date(),
-    });
-  } else {
-    await db('posts').insert({
-      ...dbData,
-      created_at: new Date(),
-      updated_at: new Date(),
-    });
+  if (post.comments_synced_at !== undefined) {
+    dbData.comments_synced_at = post.comments_synced_at;
   }
+  if (post.local_comments_count !== undefined) {
+    dbData.local_comments_count = post.local_comments_count;
+  }
+  if (post.remote_comments_count !== undefined) {
+    dbData.remote_comments_count = post.remote_comments_count;
+  }
+
+  const updatePayload = { ...dbData, updated_at: now };
+  await db('posts')
+    .insert({ ...updatePayload, created_at: now })
+    .onConflict('id')
+    .merge(updatePayload);
+}
+
+export async function updatePostCommentSyncMeta(
+  db: Knex,
+  postId: string,
+  meta: {
+    comments_synced_at: string;
+    local_comments_count?: number;
+    remote_comments_count?: number;
+    reposts_count?: number;
+    comments_count?: number;
+    attitudes_count?: number;
+  }
+): Promise<void> {
+  const updateData: Record<string, any> = {
+    comments_synced_at: meta.comments_synced_at,
+    updated_at: new Date(),
+  };
+  if (meta.local_comments_count !== undefined) updateData.local_comments_count = meta.local_comments_count;
+  if (meta.remote_comments_count !== undefined) updateData.remote_comments_count = meta.remote_comments_count;
+  if (meta.reposts_count !== undefined) updateData.reposts_count = meta.reposts_count;
+  if (meta.comments_count !== undefined) updateData.comments_count = meta.comments_count;
+  if (meta.attitudes_count !== undefined) updateData.attitudes_count = meta.attitudes_count;
+  await db('posts').where({ id: postId }).update(updateData);
 }
 
 export async function upsertComment(db: Knex, comment: any): Promise<void> {
-  const existing = await db('comments').where({ id: comment.id }).first();
+  const now = new Date();
   const dbData = {
     id: comment.id,
     post_id: comment.post_id,
@@ -451,23 +545,16 @@ export async function upsertComment(db: Knex, comment: any): Promise<void> {
     local_image: comment.local_image || null
   };
 
-  if (existing) {
-    await db('comments').where({ id: comment.id }).update({
-      ...dbData,
-      updated_at: new Date(),
-    });
-  } else {
-    await db('comments').insert({
-      ...dbData,
-      created_at: new Date(),
-      updated_at: new Date(),
-    });
-  }
+  const updatePayload = { ...dbData, updated_at: now };
+  await db('comments')
+    .insert({ ...updatePayload, created_at: now })
+    .onConflict('id')
+    .merge(updatePayload);
 }
 
 export async function upsertUserProfile(db: Knex, profile: any): Promise<void> {
   await initializeSchema(db);
-  const existing = await db('user_profiles').where({ uid: profile.uid }).first();
+  const now = new Date();
   const dbData = {
     uid: profile.uid,
     screen_name: profile.screenName,
@@ -499,18 +586,11 @@ export async function upsertUserProfile(db: Knex, profile: any): Promise<void> {
     raw_json: JSON.stringify({ rawInfo: profile.rawInfo, rawDetail: profile.rawDetail })
   };
 
-  if (existing) {
-    await db('user_profiles').where({ uid: profile.uid }).update({
-      ...dbData,
-      updated_at: new Date()
-    });
-  } else {
-    await db('user_profiles').insert({
-      ...dbData,
-      created_at: new Date(),
-      updated_at: new Date()
-    });
-  }
+  const updatePayload = { ...dbData, updated_at: now };
+  await db('user_profiles')
+    .insert({ ...updatePayload, created_at: now })
+    .onConflict('uid')
+    .merge(updatePayload);
 }
 
 export async function closeDb(): Promise<void> {

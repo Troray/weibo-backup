@@ -7,7 +7,7 @@ import { escapeHtml } from './htmlHelper';
 
 export interface HookContext {
   status: 'SUCCESS' | 'FAILED' | 'SESSION_EXPIRED';
-  taskType: 'INCREMENTAL' | 'TARGETED_DATE' | 'TARGETED_POST';
+  taskType: 'INCREMENTAL' | 'TARGETED_DATE' | 'TARGETED_POST' | 'COMMENT_UPDATE';
   triggerSource: 'CLI' | 'TG_BOT' | 'SCHEDULE';
   postsCount: number;
   mediaCount: number;
@@ -270,7 +270,7 @@ export function shouldExecuteHook(context: HookContext): { shouldRun: boolean; r
 
   const trigger = config.POST_SCRIPT_TRIGGER || 'has_new_data';
   const isSuccess = context.status === 'SUCCESS';
-  const hasNewData = context.postsCount > 0 || context.mediaCount > 0;
+  const hasNewData = context.postsCount > 0 || context.mediaCount > 0 || context.commentsCount > 0;
 
   switch (trigger) {
     case 'has_new_data':
@@ -278,7 +278,7 @@ export function shouldExecuteHook(context: HookContext): { shouldRun: boolean; r
         return { shouldRun: false, reason: `任务状态为 ${context.status} (非成功)，策略 has_new_data 跳过执行` };
       }
       if (!hasNewData) {
-        return { shouldRun: false, reason: '本次任务未新增博文或媒体，策略 has_new_data 跳过执行' };
+        return { shouldRun: false, reason: '本次任务未新增博文、媒体或评论，策略 has_new_data 跳过执行' };
       }
       return { shouldRun: true };
 
@@ -433,6 +433,7 @@ export async function executePostScript(context: HookContext): Promise<HookExecu
           cwd: projectRoot,
           env: childEnv as NodeJS.ProcessEnv,
           shell: true,
+          detached: process.platform !== 'win32',
           stdio: ['ignore', 'pipe', 'pipe'] // stdin 明确置为 ignore，防止因等待敲回车而永久卡死
         });
       } catch (err: any) {
@@ -480,8 +481,14 @@ export async function executePostScript(context: HookContext): Promise<HookExecu
         logger.error(`[PostScript] 外部脚本执行超过设定阈值 (${timeoutMs / 1000}s)，开始执行优雅终止 (SIGTERM)...`);
         
         try {
-          child.kill('SIGTERM');
-        } catch {}
+          if (process.platform !== 'win32' && child.pid) {
+            process.kill(-child.pid, 'SIGTERM');
+          } else {
+            child.kill('SIGTERM');
+          }
+        } catch {
+          try { child.kill('SIGTERM'); } catch {}
+        }
 
         // 阶段二强杀定时器（等待 5s 优雅退出期）
         forceKillTimer = setTimeout(() => {

@@ -190,9 +190,11 @@ interface DeleteMetadata {
   localImages: string[];
   localVideos: string[];
   localLivephotos: string[];
+  localAudios?: string[];
   cdnImages?: string[];
   cdnVideos?: string[];
   cdnLivephotos?: string[];
+  cdnAudios?: string[];
   commentLocalImages: string[];
   commentCdnImages?: string[];
   jsonPath?: string;
@@ -243,9 +245,11 @@ function scanOutputFolderForPost(mid: string): DeleteMetadata | null {
                 localImages: parseMediaList(item.post.local_images),
                 localVideos: parseMediaList(item.post.local_videos),
                 localLivephotos: parseMediaList(item.post.local_livephotos),
+                localAudios: parseMediaList(item.post.local_audios),
                 cdnImages: parseMediaList(item.post.cdn_images || item.post.original_pictures),
                 cdnVideos: parseMediaList(item.post.cdn_videos || item.post.video_url),
                 cdnLivephotos: parseMediaList(item.post.cdn_livephotos || item.post.livephotos),
+                cdnAudios: parseMediaList(item.post.cdn_audios),
                 commentLocalImages,
                 commentCdnImages,
                 jsonPath
@@ -275,9 +279,11 @@ function scanOutputFolderForPost(mid: string): DeleteMetadata | null {
                 localImages: parseMediaList(cols[9]),
                 localVideos: parseMediaList(cols[11]),
                 localLivephotos: parseMediaList(cols[13]),
+                localAudios: cols[15] ? parseMediaList(cols[15]) : [],
                 cdnImages: parseMediaList(cols[8]),
                 cdnVideos: parseMediaList(cols[10]),
                 cdnLivephotos: parseMediaList(cols[12]),
+                cdnAudios: cols[14] ? parseMediaList(cols[14]) : [],
                 commentLocalImages: [],
                 commentCdnImages: []
               };
@@ -329,9 +335,11 @@ export async function deletePostData(urlOrBidOrMid: string): Promise<{ success: 
           localImages: parseMediaList(postRow.local_images),
           localVideos: parseMediaList(postRow.local_videos),
           localLivephotos: parseMediaList(postRow.local_livephotos),
+          localAudios: parseMediaList(postRow.local_audios),
           cdnImages: parseMediaList(postRow.cdn_images),
           cdnVideos: parseMediaList(postRow.cdn_videos),
           cdnLivephotos: parseMediaList(postRow.cdn_livephotos),
+          cdnAudios: parseMediaList(postRow.cdn_audios),
           commentLocalImages,
           commentCdnImages
         };
@@ -376,11 +384,13 @@ export async function deletePostData(urlOrBidOrMid: string): Promise<{ success: 
   metadata.localImages.forEach(f => mediaFilesToDelete.add(f));
   metadata.localVideos.forEach(f => mediaFilesToDelete.add(f));
   metadata.localLivephotos.forEach(f => mediaFilesToDelete.add(f));
+  if (metadata.localAudios) metadata.localAudios.forEach(f => mediaFilesToDelete.add(f));
   metadata.commentLocalImages.forEach(f => mediaFilesToDelete.add(f));
 
   if (metadata.cdnImages) metadata.cdnImages.forEach(f => mediaFilesToDelete.add(f));
   if (metadata.cdnVideos) metadata.cdnVideos.forEach(f => mediaFilesToDelete.add(f));
   if (metadata.cdnLivephotos) metadata.cdnLivephotos.forEach(f => mediaFilesToDelete.add(f));
+  if (metadata.cdnAudios) metadata.cdnAudios.forEach(f => mediaFilesToDelete.add(f));
   if (metadata.commentCdnImages) metadata.commentCdnImages.forEach(f => mediaFilesToDelete.add(f));
 
   // Also check monthDir/comments.csv for comments of this post
@@ -726,9 +736,11 @@ export async function deleteDateData(uid: string, rawDateStr: string): Promise<{
             parseMediaList(item.post.local_images).forEach(f => mediaFilesToDelete.add(f));
             parseMediaList(item.post.local_videos).forEach(f => mediaFilesToDelete.add(f));
             parseMediaList(item.post.local_livephotos).forEach(f => mediaFilesToDelete.add(f));
+            parseMediaList(item.post.local_audios).forEach(f => mediaFilesToDelete.add(f));
             parseMediaList(item.post.cdn_images || item.post.original_pictures).forEach(f => mediaFilesToDelete.add(f));
             parseMediaList(item.post.cdn_videos || item.post.video_url).forEach(f => mediaFilesToDelete.add(f));
             parseMediaList(item.post.cdn_livephotos || item.post.livephotos).forEach(f => mediaFilesToDelete.add(f));
+            parseMediaList(item.post.cdn_audios).forEach(f => mediaFilesToDelete.add(f));
             const comments = item.comments || [];
             comments.forEach((c: any) => {
               if (c?.local_image) mediaFilesToDelete.add(c.local_image);
@@ -755,7 +767,7 @@ export async function deleteDateData(uid: string, rawDateStr: string): Promise<{
       while ((match = mdImgRegex.exec(mdContent)) !== null) {
         mediaFilesToDelete.add(match[1]);
       }
-      const htmlSrcRegex = /<(?:img|video)[^>]*src="([^"]+)"/gi;
+      const htmlSrcRegex = /<(?:img|video|audio)[^>]*src="([^"]+)"/gi;
       while ((match = htmlSrcRegex.exec(mdContent)) !== null) {
         mediaFilesToDelete.add(match[1]);
       }
@@ -780,6 +792,8 @@ export async function deleteDateData(uid: string, rawDateStr: string): Promise<{
           parseMediaList(cols[11]).forEach(f => mediaFilesToDelete.add(f)); // local_videos
           parseMediaList(cols[12]).forEach(f => mediaFilesToDelete.add(f)); // cdn_livephotos
           parseMediaList(cols[13]).forEach(f => mediaFilesToDelete.add(f)); // local_livephotos
+          if (cols[14]) parseMediaList(cols[14]).forEach(f => mediaFilesToDelete.add(f)); // cdn_audios
+          if (cols[15]) parseMediaList(cols[15]).forEach(f => mediaFilesToDelete.add(f)); // local_audios
         }
       }
     } catch (err: any) {
@@ -811,15 +825,17 @@ export async function deleteDateData(uid: string, rawDateStr: string): Promise<{
       const rows = await db('posts')
         .where({ user_id: uid })
         .andWhere('time', 'like', `${dateStr}%`)
-        .select('id', 'local_images', 'local_videos', 'local_livephotos', 'cdn_images', 'cdn_videos', 'cdn_livephotos');
+        .select('id', 'local_images', 'local_videos', 'local_livephotos', 'local_audios', 'cdn_images', 'cdn_videos', 'cdn_livephotos', 'cdn_audios');
       for (const row of rows) {
         postIds.add(row.id);
         parseMediaList(row.local_images).forEach(f => mediaFilesToDelete.add(f));
         parseMediaList(row.local_videos).forEach(f => mediaFilesToDelete.add(f));
         parseMediaList(row.local_livephotos).forEach(f => mediaFilesToDelete.add(f));
+        parseMediaList(row.local_audios).forEach(f => mediaFilesToDelete.add(f));
         parseMediaList(row.cdn_images).forEach(f => mediaFilesToDelete.add(f));
         parseMediaList(row.cdn_videos).forEach(f => mediaFilesToDelete.add(f));
         parseMediaList(row.cdn_livephotos).forEach(f => mediaFilesToDelete.add(f));
+        parseMediaList(row.cdn_audios).forEach(f => mediaFilesToDelete.add(f));
       }
       if (postIds.size > 0) {
         const commentRows = await db('comments').whereIn('post_id', Array.from(postIds)).select('local_image', 'cdn_image');

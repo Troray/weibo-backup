@@ -5,6 +5,32 @@ import { logger } from './logger';
 
 const envFilePath = path.join(process.cwd(), '.env');
 
+function formatEnvValueForWrite(rawValue: string): string {
+  const clean = rawValue.replace(/[\r\n]/g, '');
+  const trimmed = clean.trim();
+  if (!trimmed) return '';
+  if (clean !== trimmed || clean.includes('#') || clean.includes('"')) {
+    return `"${clean.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  }
+  return trimmed;
+}
+
+function writeFileAtomic(targetPath: string, data: string): void {
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, data, 'utf8');
+  try {
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err: any) {
+    if (err?.code === 'EPERM' || err?.code === 'EEXIST' || err?.code === 'EXDEV') {
+      fs.copyFileSync(tmpPath, targetPath);
+      fs.unlinkSync(tmpPath);
+    } else {
+      try { fs.unlinkSync(tmpPath); } catch {}
+      throw err;
+    }
+  }
+}
+
 /**
  * Read the current `.env` file as key-value pairs.
  */
@@ -13,17 +39,22 @@ export function readEnv(): Record<string, string> {
     return {};
   }
   try {
-    const content = fs.readFileSync(envFilePath, 'utf8');
+    const content = fs.readFileSync(envFilePath, 'utf8').replace(/^\uFEFF/, '');
     const lines = content.split(/\r?\n/);
     const env: Record<string, string> = {};
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#')) continue;
-      const parts = trimmed.split('=');
-      if (parts.length >= 2) {
-        const key = parts[0].trim();
-        const value = parts.slice(1).join('=').trim();
-        env[key] = value;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx > 0) {
+        const key = trimmed.slice(0, eqIdx).trim();
+        let value = trimmed.slice(eqIdx + 1).trim();
+        if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+          value = value.slice(1, -1).replace(/\\([\\"])/g, '$1');
+        } else if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+          value = value.slice(1, -1);
+        }
+        if (key && env[key] === undefined) env[key] = value;
       }
     }
     return env;
@@ -40,7 +71,8 @@ export function writeEnv(key: string, value: string): void {
   try {
     // 防御 CRLF 注入：去除换行符，防止多行注入恶意环境变量
     const cleanKey = key.replace(/[\r\n]/g, '').trim();
-    let cleanValue = value.replace(/[\r\n]/g, '').trim();
+    const rawNoNewline = value.replace(/[\r\n]/g, '');
+    let cleanValue = rawNoNewline.trim();
     if (!cleanKey) return;
 
     // 若传入的是成对空引号（如 "" 或 ''），规范化为空字符串
@@ -49,10 +81,11 @@ export function writeEnv(key: string, value: string): void {
         cleanValue = '';
       }
     }
+    const serializedValue = formatEnvValueForWrite(cleanValue === '' ? '' : rawNoNewline);
 
     let content = '';
     if (fs.existsSync(envFilePath)) {
-      content = fs.readFileSync(envFilePath, 'utf8');
+      content = fs.readFileSync(envFilePath, 'utf8').replace(/^\uFEFF/, '');
     }
     
     const lines = content.split(/\r?\n/);
@@ -95,24 +128,24 @@ export function writeEnv(key: string, value: string): void {
     if (activeIndices.length > 0) {
       // 场景 1：已存在生效配置项。更新首个活跃配置，并自动剔除后续的历史重复定义（自愈去重）
       const firstActive = activeIndices[0];
-      updatedLines[firstActive.index] = `${firstActive.key}=${cleanValue}`;
+      updatedLines[firstActive.index] = `${firstActive.key}=${serializedValue}`;
       for (let j = activeIndices.length - 1; j >= 1; j--) {
         updatedLines.splice(activeIndices[j].index, 1);
       }
     } else if (commentIndices.length > 0) {
       // 场景 2：尚无生效配置项，但存在注释占位符。优先解注释真正的占位符行，绝不破坏文档中的示例注释
       const targetComment = commentIndices.find(c => c.isPlaceholder) || commentIndices[commentIndices.length - 1];
-      updatedLines[targetComment.index] = `${targetComment.key}=${cleanValue}`;
+      updatedLines[targetComment.index] = `${targetComment.key}=${serializedValue}`;
     } else {
       // 场景 3：全新配置项。追加到文件末尾（若末尾已有空行则在空行前插入）
       if (updatedLines.length > 0 && updatedLines[updatedLines.length - 1].trim() === '') {
-        updatedLines.splice(updatedLines.length - 1, 0, `${cleanKey}=${cleanValue}`);
+        updatedLines.splice(updatedLines.length - 1, 0, `${cleanKey}=${serializedValue}`);
       } else {
-        updatedLines.push(`${cleanKey}=${cleanValue}`);
+        updatedLines.push(`${cleanKey}=${serializedValue}`);
       }
     }
     
-    fs.writeFileSync(envFilePath, updatedLines.join('\n'), 'utf8');
+    writeFileAtomic(envFilePath, updatedLines.join('\n'));
     
     // Also hot-reload into process.env and in-memory config
     process.env[cleanKey] = cleanValue;
@@ -121,7 +154,7 @@ export function writeEnv(key: string, value: string): void {
     }
     updateConfigInMemory(cleanKey, cleanValue);
 
-    const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(cleanKey);
+    const isSensitive = /token|chat_id|secret|password|uri|proxy|webhook/i.test(cleanKey);
     logger.info(`Updated .env variable ${cleanKey} to ${isSensitive ? '******' : cleanValue} and hot-reloaded.`);
   } catch (err) {
     logger.error(`Failed to write env variable ${key}`, err);
@@ -132,19 +165,24 @@ export function writeEnv(key: string, value: string): void {
  * Dynamically updates the in-memory config object.
  */
 function updateConfigInMemory(key: string, value: string): void {
-  const normKey = key.replace(/^WEIBO_/, '');
+  const normKey = key.replace(/^WEIBO_/i, '').toUpperCase();
   
   const parseArray = (val: string): string[] => {
     return val.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   };
   
-  const parseBool = (val: string): boolean => {
-    return val.toLowerCase() === 'true' || val === '1';
+  const parseBool = (val: string, defaultVal: boolean): boolean => {
+    const trimmed = val.trim();
+    if (!trimmed) return defaultVal;
+    const norm = trimmed.toLowerCase();
+    return norm === 'true' || norm === '1';
   };
   
-  const parseNum = (val: string): number => {
-    const num = parseInt(val, 10);
-    return isNaN(num) ? 0 : num;
+  const parseNum = (val: string, defaultVal: number): number => {
+    const trimmed = val.trim();
+    if (!trimmed) return defaultVal;
+    const num = parseInt(trimmed, 10);
+    return isNaN(num) ? defaultVal : num;
   };
 
   const parseDuration = (val: string, defaultMs: number): number => {
@@ -178,7 +216,7 @@ function updateConfigInMemory(key: string, value: string): void {
     case 'STATE_FILE': conf.STATE_FILE = value || path.join(process.cwd(), 'state.json'); break;
     case 'WEIBO_SESSION_REFRESH_ENABLED':
     case 'SESSION_REFRESH_ENABLED':
-      conf.WEIBO_SESSION_REFRESH_ENABLED = parseBool(value);
+      conf.WEIBO_SESSION_REFRESH_ENABLED = parseBool(value, true);
       break;
     case 'WEIBO_SESSION_REFRESH_INTERVAL':
     case 'SESSION_REFRESH_INTERVAL':
@@ -186,10 +224,7 @@ function updateConfigInMemory(key: string, value: string): void {
       break;
     case 'WEIBO_SAVESTATE':
     case 'SAVESTATE':
-      conf.WEIBO_SAVESTATE = parseNum(value) || 30;
-      break;
-    case 'LOGIN_QR_TIMEOUT':
-      conf.LOGIN_QR_TIMEOUT = parseDuration(value, 5 * 60 * 1000);
+      conf.WEIBO_SAVESTATE = parseNum(value, 180) || 180;
       break;
     
     case 'TELEGRAM_BOT_TOKEN': conf.TELEGRAM_BOT_TOKEN = value || undefined; break;
@@ -210,7 +245,7 @@ function updateConfigInMemory(key: string, value: string): void {
       }
       break;
     
-    case 'DAEMON_MODE': conf.DAEMON_MODE = parseBool(value); break;
+    case 'DAEMON_MODE': conf.DAEMON_MODE = parseBool(value, false); break;
     case 'SCHEDULE_CRAWL_TIME': conf.SCHEDULE_CRAWL_TIME = value || null; break;
     
     case 'DINGTALK_WEBHOOK': conf.DINGTALK_WEBHOOK = value || undefined; break;
@@ -221,25 +256,39 @@ function updateConfigInMemory(key: string, value: string): void {
     case 'LARK_WEBHOOK': conf.LARK_WEBHOOK = value || undefined; break;
     case 'LARK_SECRET': conf.LARK_SECRET = value || undefined; break;
     
-    case 'ONLY_ORIGINAL': conf.ONLY_ORIGINAL = parseBool(value); break;
-    case 'SCRAPE_COMMENTS': conf.SCRAPE_COMMENTS = parseBool(value); break;
-    case 'MAX_COMMENTS_PER_POST': conf.MAX_COMMENTS_PER_POST = parseNum(value); break;
-    case 'COMMENT_FLOW': conf.COMMENT_FLOW = parseNum(value); break;
-    case 'MAX_SUB_COMMENTS_PER_COMMENT': conf.MAX_SUB_COMMENTS_PER_COMMENT = parseNum(value); break;
-    case 'COMMENT_CHUNKING_THRESHOLD': conf.COMMENT_CHUNKING_THRESHOLD = parseNum(value); break;
-    case 'REQUEST_DELAY_MIN': conf.REQUEST_DELAY_MIN = parseNum(value); break;
-    case 'REQUEST_DELAY_MAX': conf.REQUEST_DELAY_MAX = parseNum(value); break;
+    case 'ONLY_ORIGINAL': conf.ONLY_ORIGINAL = parseBool(value, false); break;
+    case 'SCRAPE_COMMENTS': conf.SCRAPE_COMMENTS = parseBool(value, false); break;
+    case 'MAX_COMMENTS_PER_POST': conf.MAX_COMMENTS_PER_POST = parseNum(value, 50); break;
+    case 'COMMENT_FLOW': conf.COMMENT_FLOW = parseNum(value, 0); break;
+    case 'MAX_SUB_COMMENTS_PER_COMMENT': conf.MAX_SUB_COMMENTS_PER_COMMENT = parseNum(value, 50); break;
+    case 'COMMENT_CHUNKING_THRESHOLD': conf.COMMENT_CHUNKING_THRESHOLD = parseNum(value, 200); break;
+    case 'AUTO_UPDATE_COMMENTS': conf.AUTO_UPDATE_COMMENTS = parseBool(value, false); break;
+    case 'COMMENT_UPDATE_SCHEDULE_MODE':
+      conf.COMMENT_UPDATE_SCHEDULE_MODE = value.trim().toLowerCase() === 'standalone' ? 'standalone' : 'after_crawl';
+      break;
+    case 'SCHEDULE_COMMENT_UPDATE_TIME': conf.SCHEDULE_COMMENT_UPDATE_TIME = value || null; break;
+    case 'COMMENT_UPDATE_LOOKBACK_DAYS': conf.COMMENT_UPDATE_LOOKBACK_DAYS = Math.max(0, parseNum(value, 3)); break;
+    case 'COMMENT_UPDATE_LOOKBACK_MODE':
+      conf.COMMENT_UPDATE_LOOKBACK_MODE = value.trim().toLowerCase() === 'range' ? 'range' : 'exact_day';
+      break;
+    case 'COMMENT_UPDATE_MODE':
+      conf.COMMENT_UPDATE_MODE = value.trim().toLowerCase() === 'merge' ? 'merge' : 'incremental';
+      break;
+    case 'COMMENT_UPDATE_EARLY_STOP_COUNT': conf.COMMENT_UPDATE_EARLY_STOP_COUNT = Math.max(0, parseNum(value, 20)); break;
+    case 'COMMENT_UPDATE_MIN_INTERVAL_HOURS': conf.COMMENT_UPDATE_MIN_INTERVAL_HOURS = Math.max(0, parseNum(value, 0)); break;
+    case 'REQUEST_DELAY_MIN': conf.REQUEST_DELAY_MIN = parseNum(value, 1500); break;
+    case 'REQUEST_DELAY_MAX': conf.REQUEST_DELAY_MAX = parseNum(value, 3000); break;
     
-    case 'DOWNLOAD_ORIGINAL_IMAGES': conf.DOWNLOAD_ORIGINAL_IMAGES = parseBool(value); break;
-    case 'DOWNLOAD_ORIGINAL_VIDEOS': conf.DOWNLOAD_ORIGINAL_VIDEOS = parseBool(value); break;
-    case 'DOWNLOAD_ORIGINAL_LIVEPHOTOS': conf.DOWNLOAD_ORIGINAL_LIVEPHOTOS = parseBool(value); break;
-    case 'DOWNLOAD_ORIGINAL_AUDIOS': conf.DOWNLOAD_ORIGINAL_AUDIOS = parseBool(value); break;
-    case 'DOWNLOAD_RETWEET_IMAGES': conf.DOWNLOAD_RETWEET_IMAGES = parseBool(value); break;
-    case 'DOWNLOAD_RETWEET_VIDEOS': conf.DOWNLOAD_RETWEET_VIDEOS = parseBool(value); break;
-    case 'DOWNLOAD_RETWEET_LIVEPHOTOS': conf.DOWNLOAD_RETWEET_LIVEPHOTOS = parseBool(value); break;
-    case 'DOWNLOAD_RETWEET_AUDIOS': conf.DOWNLOAD_RETWEET_AUDIOS = parseBool(value); break;
-    case 'DOWNLOAD_COMMENT_MEDIA': conf.DOWNLOAD_COMMENT_MEDIA = parseBool(value); break;
-    case 'CONCURRENT_DOWNLOADS': conf.CONCURRENT_DOWNLOADS = parseNum(value); break;
+    case 'DOWNLOAD_ORIGINAL_IMAGES': conf.DOWNLOAD_ORIGINAL_IMAGES = parseBool(value, true); break;
+    case 'DOWNLOAD_ORIGINAL_VIDEOS': conf.DOWNLOAD_ORIGINAL_VIDEOS = parseBool(value, true); break;
+    case 'DOWNLOAD_ORIGINAL_LIVEPHOTOS': conf.DOWNLOAD_ORIGINAL_LIVEPHOTOS = parseBool(value, true); break;
+    case 'DOWNLOAD_ORIGINAL_AUDIOS': conf.DOWNLOAD_ORIGINAL_AUDIOS = parseBool(value, true); break;
+    case 'DOWNLOAD_RETWEET_IMAGES': conf.DOWNLOAD_RETWEET_IMAGES = parseBool(value, false); break;
+    case 'DOWNLOAD_RETWEET_VIDEOS': conf.DOWNLOAD_RETWEET_VIDEOS = parseBool(value, false); break;
+    case 'DOWNLOAD_RETWEET_LIVEPHOTOS': conf.DOWNLOAD_RETWEET_LIVEPHOTOS = parseBool(value, false); break;
+    case 'DOWNLOAD_RETWEET_AUDIOS': conf.DOWNLOAD_RETWEET_AUDIOS = parseBool(value, false); break;
+    case 'DOWNLOAD_COMMENT_MEDIA': conf.DOWNLOAD_COMMENT_MEDIA = parseBool(value, false); break;
+    case 'CONCURRENT_DOWNLOADS': conf.CONCURRENT_DOWNLOADS = parseNum(value, 10); break;
     
     case 'OUTPUT_DIR':
       if (!value) {
@@ -252,9 +301,9 @@ function updateConfigInMemory(key: string, value: string): void {
     
     case 'DB_TYPE': conf.DB_TYPE = value && value.trim() ? (value.trim().toLowerCase() as any) : null; break;
     case 'DB_URI': conf.DB_URI = value || path.join(process.cwd(), 'weibo.sqlite'); break;
-    case 'DB_SSL': conf.DB_SSL = value === '' ? undefined : parseBool(value); break;
+    case 'DB_SSL': conf.DB_SSL = value.trim() === '' ? undefined : parseBool(value, false); break;
     case 'DB_SSL_CA': conf.DB_SSL_CA = value || undefined; break;
-    case 'DB_SSL_REJECT_UNAUTHORIZED': conf.DB_SSL_REJECT_UNAUTHORIZED = parseBool(value); break;
+    case 'DB_SSL_REJECT_UNAUTHORIZED': conf.DB_SSL_REJECT_UNAUTHORIZED = parseBool(value, true); break;
 
     case 'POST_SCRIPT_COMMAND': conf.POST_SCRIPT_COMMAND = value || undefined; break;
     case 'POST_SCRIPT_TRIGGER': {
@@ -262,10 +311,10 @@ function updateConfigInMemory(key: string, value: string): void {
       conf.POST_SCRIPT_TRIGGER = ['has_new_data', 'success', 'always', 'failure'].includes(trig) ? trig : 'has_new_data';
       break;
     }
-    case 'POST_SCRIPT_WAIT': conf.POST_SCRIPT_WAIT = parseBool(value); break;
+    case 'POST_SCRIPT_WAIT': conf.POST_SCRIPT_WAIT = parseBool(value, true); break;
     case 'POST_SCRIPT_TIMEOUT':
       conf.POST_SCRIPT_TIMEOUT = parseDuration(value, 10 * 60 * 1000);
       break;
-    case 'POST_SCRIPT_INHERIT_PROXY': conf.POST_SCRIPT_INHERIT_PROXY = parseBool(value); break;
+    case 'POST_SCRIPT_INHERIT_PROXY': conf.POST_SCRIPT_INHERIT_PROXY = parseBool(value, false); break;
   }
 }

@@ -34,15 +34,21 @@ export class TelegramBot {
   private static running = false;
   private static isCrawling = false;
   private static isLoggingIn = false;
+  private static abortRequested = false;
   private static schedulerTimer: NodeJS.Timeout | null = null;
+  private static schedulerRunRegistry = new Set<string>();
   private static activeScraper: WeiboScraper | null = null;
 
   public static requestAbort(): boolean {
+    if (!this.isCrawling && !this.activeScraper) {
+      return false;
+    }
+    this.abortRequested = true;
     if (this.activeScraper && !this.activeScraper.isAborting()) {
       this.activeScraper.requestAbort();
       return true;
     }
-    return false;
+    return this.isCrawling;
   }
 
   public static hasActiveScraper(): boolean {
@@ -200,8 +206,12 @@ export class TelegramBot {
         await this.handleLogin();
       } else if (command === '/run' || command === '/crawl') {
         await this.handleCrawlRun();
+      } else if (command === '/stop' || command === '/abort') {
+        await this.handleStop();
       } else if (command === '/crawl_post' || command === '/c') {
         await this.handleCrawlPost(parts);
+      } else if (command === '/update_comments' || command === '/uc') {
+        await this.handleUpdateComments(parts);
       } else if (command === '/delete_post' || command === '/d') {
         await this.handleDeletePost(parts);
       } else if (command === '/user' || command === '/userid') {
@@ -233,10 +243,12 @@ export class TelegramBot {
 • /login - 启动浏览器进行登录状态检查，若失效则接收登录二维码。
 • /logout - 清除登录会话（删除 state.json）。
 • /run 或 /crawl - 在后台启动主程序的增量爬取。
+• /stop (或 /abort) - 安全停止当前正在运行的爬取/回访任务（保存已抓取内容与检查点）。
 • /cancel - 取消当前正在进行的交互式输入。
 
 定向操作（绕过日期和游标限制）：
 • \`/c\` <链接/BID/MID> 或 <日期> [UID] - 定向爬取单条微博或指定日期的数据。
+• \`/uc\` [链接/BID/MID | 天数] - 单独更新评论区（留空则按默认配置批量回访；传数字为天数；传微博链接/ID 为单条更新）。
 • \`/d\` <链接/BID/MID> 或 <日期> [UID] - 定向物理删除单条微博或指定日期的备份数据（包括媒体文件、数据库记录、Markdown、CSV）。
 • \`/p\` [UID] (或 \`/profile\` [UID]) - 定向获取/归档博主个人主页档案、超清头像与背景大图。
   （注意：如果 ${currentFileName} 中只配置启用了一个博主，[UID] 参数可以省略）。
@@ -271,7 +283,7 @@ export class TelegramBot {
     const statusMsg = `📊 【微博爬虫当前运行状态与配置】
 
 • 登录状态：${stateExists ? (sessionExpired ? "❌ 登录已过期" : "✅ 已登录") : "❌ 未登录 (无 state.json)"}
-• 爬取状态：${this.isCrawling ? "🔄 运行中" : "💤 空闲"}
+• 爬取状态：${this.isCrawling ? (this.abortRequested ? "🛑 正在安全停止..." : "🔄 运行中") : "💤 空闲"}
 • 守护模式：${config.DAEMON_MODE ? "🟢 已启用" : "🔴 已禁用"}
 • 监控博主：${crawlInfo.bloggerStats}
 • 抓取模式：${crawlInfo.modeDesc}
@@ -279,6 +291,7 @@ export class TelegramBot {
 • 评论抓取：${config.SCRAPE_COMMENTS ? `已开启 (上限: ${config.MAX_COMMENTS_PER_POST} 条/篇)` : '已禁用'}
 • 媒体下载：${getMediaDownloadSummary()}
 • 自动定时：${config.SCHEDULE_CRAWL_TIME || '未配置'}
+• 评论回访：${config.AUTO_UPDATE_COMMENTS ? `已开启 (${config.COMMENT_UPDATE_SCHEDULE_MODE === 'standalone' ? `独立定时 ${config.SCHEDULE_COMMENT_UPDATE_TIME || '未设时间'}` : '紧跟定时主任务串行'} | ${config.COMMENT_UPDATE_LOOKBACK_MODE === 'exact_day' ? `仅 ${config.COMMENT_UPDATE_LOOKBACK_DAYS} 天前` : (config.COMMENT_UPDATE_LOOKBACK_DAYS === 0 ? '全部历史' : `近 ${config.COMMENT_UPDATE_LOOKBACK_DAYS} 天内`)} | ${config.COMMENT_UPDATE_MODE})` : '已禁用'}
 • 存储格式：${config.SAVE_TYPES.join(', ')}
 • 数据库类型：${config.DB_TYPE || "未配置"}
 • 输出目录：${config.OUTPUT_DIR}
@@ -322,9 +335,26 @@ export class TelegramBot {
     })();
   }
 
+  private static async handleStop(): Promise<void> {
+    if (!this.isCrawling && !this.activeScraper) {
+      await Notifier.sendText("ℹ️ 当前没有正在运行的爬取或回访任务。");
+      return;
+    }
+    if (this.abortRequested) {
+      await Notifier.sendText("⏳ 已收到停止指令，正在安全收尾并保存已抓取的内容与检查点，请稍候...");
+      return;
+    }
+    this.abortRequested = true;
+    if (this.activeScraper && !this.activeScraper.isAborting()) {
+      this.activeScraper.requestAbort();
+    }
+    logger.warn("[TG Bot] 收到用户 /stop 指令，正在安全中断当前任务...");
+    await Notifier.sendText("🛑 已发送停止指令！正在安全中断当前任务并将已抓取内容保存到本地，完成后将推送报告。\n（注：如需强杀卡死的外呼脚本/网络请求，仍需重启进程）");
+  }
+
   private static async handleCrawlRun(): Promise<void> {
     if (this.isCrawling) {
-      await Notifier.sendText("⚠️ 爬虫已经在后台运行中。");
+      await Notifier.sendText("⚠️ 爬虫已经在后台运行中。如需中止请发送 /stop。");
       return;
     }
     if (this.isLoggingIn) {
@@ -339,6 +369,7 @@ export class TelegramBot {
     }
 
     this.isCrawling = true;
+    this.abortRequested = false;
 
     let startMsg = `🚀 【已启动微博增量同步任务】\n\n`;
     startMsg += `👥 目标博主: 共 ${crawlInfo.activeCount} 位\n`;
@@ -357,6 +388,10 @@ export class TelegramBot {
     (async () => {
       try {
         await Notifier.sendText(startMsg);
+        if (this.abortRequested) {
+          await Notifier.sendText("🛑 任务在启动前已被 /stop 取消。");
+          return;
+        }
         const scraper = new WeiboScraper();
         this.activeScraper = scraper;
         const summary = await scraper.run('TG_BOT');
@@ -370,6 +405,7 @@ export class TelegramBot {
         await Notifier.sendText(`❌ 微博爬虫同步失败: ${err.message || err}`);
       } finally {
         this.activeScraper = null;
+        this.abortRequested = false;
         this.isCrawling = false;
       }
     })();
@@ -530,6 +566,7 @@ export class TelegramBot {
     }
 
     const { BloggerProfileManager } = require('../scraper/BloggerProfileManager');
+    this.isCrawling = true;
     await Notifier.sendText(`⏳ 正在获取/归档博主 (${uid}) 的详细资料，请稍候...`);
     try {
       const profile = await BloggerProfileManager.getInstance().ensureBloggerProfile(uid, undefined, { force: true });
@@ -544,7 +581,7 @@ export class TelegramBot {
         msg += `• <b>互动数据</b>: 转评赞总计 ${profile.totalInteractions} (评 ${profile.commentCount} | 转 ${profile.repostCount} | 赞 ${profile.likeCount})\n`;
         msg += `• <b>微博总量</b>: ${profile.statusesCount} 条\n\n`;
         const relPath = path.join(config.OUTPUT_DIR, profile.screenName, `${profile.uid}.txt`).replace(/\\/g, '/');
-        msg += `📁 <b>资料归档路径</b>: <code>${relPath}</code>`;
+        msg += `📁 <b>资料归档路径</b>: <code>${escapeHtml(relPath)}</code>`;
         await Notifier.sendText(msg);
       } else {
         await Notifier.sendText(`❌ 获取博主 (${uid}) 资料失败。`);
@@ -552,6 +589,9 @@ export class TelegramBot {
     } catch (err: any) {
       logger.error(`获取博主资料出错:`, err);
       await Notifier.sendText(`❌ 获取博主资料出错: ${err.message || err}`);
+    } finally {
+      try { await closeDb(); } catch {}
+      this.isCrawling = false;
     }
   }
 
@@ -569,8 +609,7 @@ export class TelegramBot {
       const env = readEnv();
       let msg = "⚙️ 环境变量当前配置：\n";
       for (const [key, val] of Object.entries(env)) {
-        if (key === 'START_DATE') continue;
-        const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(key);
+        const isSensitive = /token|chat_id|secret|password|uri|proxy|webhook/i.test(key);
         const displayVal = isSensitive ? "******" : val;
         if (displayVal === '') {
           msg += `\`${key}\` = \`""\`\n`;
@@ -589,7 +628,7 @@ export class TelegramBot {
         if (val === undefined) {
           await Notifier.sendText(`❌ 未找到变量：${key}`);
         } else {
-          const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(key);
+          const isSensitive = /token|chat_id|secret|password|uri|proxy|webhook/i.test(key);
           const displayVal = isSensitive ? "******" : val;
           if (displayVal === '') {
             await Notifier.sendText(`\`${key}\` = \`""\``, 'Markdown');
@@ -618,7 +657,16 @@ export class TelegramBot {
         }
 
         writeEnv(key, value);
-        if (key === 'SCHEDULE_CRAWL_TIME' || key === 'WEIBO_SCHEDULE_CRAWL_TIME') {
+        if (
+          key === 'SCHEDULE_CRAWL_TIME' ||
+          key === 'WEIBO_SCHEDULE_CRAWL_TIME' ||
+          key === 'AUTO_UPDATE_COMMENTS' ||
+          key === 'WEIBO_AUTO_UPDATE_COMMENTS' ||
+          key === 'COMMENT_UPDATE_SCHEDULE_MODE' ||
+          key === 'WEIBO_COMMENT_UPDATE_SCHEDULE_MODE' ||
+          key === 'SCHEDULE_COMMENT_UPDATE_TIME' ||
+          key === 'WEIBO_SCHEDULE_COMMENT_UPDATE_TIME'
+        ) {
           this.startScheduler();
         } else if (
           key === 'WEIBO_SESSION_REFRESH_ENABLED' ||
@@ -633,7 +681,7 @@ export class TelegramBot {
             sessionManager.stopKeepAlive();
           }
         }
-        const isSensitive = /token|chat_id|secret|password|uri|proxy/i.test(key);
+        const isSensitive = /token|chat_id|secret|password|uri|proxy|webhook/i.test(key);
         const displayVal = isSensitive ? "******" : value;
         if (displayVal === '') {
           await Notifier.sendText(`✅ 已成功清空并重新加载配置：\`${key}\` = \`""\``, 'Markdown');
@@ -691,6 +739,7 @@ export class TelegramBot {
     }
 
     this.isCrawling = true;
+    this.abortRequested = false;
     let startMsg = '';
     if (isDate) {
       const displayName = this.getBloggerDisplayName(resolvedUid);
@@ -717,6 +766,10 @@ export class TelegramBot {
     (async () => {
       try {
         await Notifier.sendText(startMsg);
+        if (this.abortRequested) {
+          await Notifier.sendText("🛑 定向爬取任务在启动前已被 /stop 取消。");
+          return;
+        }
         const scraper = new WeiboScraper();
         this.activeScraper = scraper;
         let res;
@@ -739,6 +792,7 @@ export class TelegramBot {
           await closeDb();
         } catch { }
         this.activeScraper = null;
+        this.abortRequested = false;
         this.isCrawling = false;
       }
     })();
@@ -827,13 +881,74 @@ export class TelegramBot {
         try {
           await closeDb();
         } catch { }
+        this.abortRequested = false;
         this.isCrawling = false;
       }
     })();
   }
 
   /**
-   * Starts a daily check for scheduled auto crawls based on config.SCHEDULE_CRAWL_TIME
+   * Handle manual /update_comments (/uc) command from Telegram
+   */
+  private static async handleUpdateComments(parts: string[]): Promise<void> {
+    if (this.isCrawling) {
+      await Notifier.sendText("⚠️ 爬虫目前正忙，请待当前任务结束后再执行评论区更新。");
+      return;
+    }
+    if (this.isLoggingIn) {
+      await Notifier.sendText("⚠️ 系统当前正在执行登录检查，请稍候再试。");
+      return;
+    }
+
+    const arg1 = parts[1]?.trim();
+    const isDays = arg1 && /^\d+$/.test(arg1) && arg1.length <= 4;
+    const targetPost = arg1 && !isDays ? arg1 : undefined;
+    const lookbackDays = isDays ? Math.max(0, parseInt(arg1, 10)) : undefined;
+
+    this.isCrawling = true;
+    this.abortRequested = false;
+    (async () => {
+      try {
+        const scraper = new WeiboScraper();
+        this.activeScraper = scraper;
+        if (targetPost) {
+          await Notifier.sendText(`🔄 [评论更新启动] 正在单独更新微博 <code>${escapeHtml(targetPost)}</code> 的评论区...`);
+          if (this.abortRequested) {
+            await Notifier.sendText("🛑 评论更新任务在启动前已被 /stop 取消。");
+            return;
+          }
+          const res = await scraper.updateCommentsForPost(targetPost, { triggerSource: 'TG_BOT' });
+          await closeDb();
+          await Notifier.sendText(res.message);
+        } else {
+          const daysText = lookbackDays !== undefined ? lookbackDays : config.COMMENT_UPDATE_LOOKBACK_DAYS;
+          const rangeLabel = config.COMMENT_UPDATE_LOOKBACK_MODE === 'exact_day'
+            ? (daysText === 0 ? '仅今天' : `仅 ${daysText} 天前`)
+            : (daysText === 0 ? '全部历史' : `最近 ${daysText} 天内`);
+          await Notifier.sendText(`🔄 [评论批量回访启动] 范围: ${rangeLabel} | 模式: ${config.COMMENT_UPDATE_MODE}...`);
+          if (this.abortRequested) {
+            await Notifier.sendText("🛑 评论回访任务在启动前已被 /stop 取消。");
+            return;
+          }
+          const res = await scraper.updateCommentsBatch({ lookbackDays, triggerSource: 'TG_BOT' });
+          await closeDb();
+          await Notifier.sendText(res.message);
+        }
+      } catch (err: any) {
+        logger.error('[TG Bot] 手动评论更新失败:', err);
+        try { await closeDb(); } catch {}
+        await Notifier.sendText(`❌ [评论更新失败]\n\n错误原因: ${err.message || err}`);
+      } finally {
+        this.activeScraper = null;
+        this.abortRequested = false;
+        this.isCrawling = false;
+      }
+    })();
+  }
+
+  /**
+   * Starts daily checks for scheduled auto crawls (SCHEDULE_CRAWL_TIME)
+   * and optional standalone comment updates (SCHEDULE_COMMENT_UPDATE_TIME).
    */
   private static startScheduler(): void {
     if (this.schedulerTimer) {
@@ -841,37 +956,49 @@ export class TelegramBot {
       this.schedulerTimer = null;
     }
 
-    const scheduleTime = config.SCHEDULE_CRAWL_TIME;
-    if (!scheduleTime) {
-      logger.info('[Scheduler] 未配置 SCHEDULE_CRAWL_TIME，自动爬取定时器未启用。');
+    const parseTimeList = (raw: string | null, label: string): { hour: number; minute: number; raw: string }[] => {
+      if (!raw) return [];
+      const times = raw.split(',').map(t => t.trim()).filter(Boolean);
+      const result: { hour: number; minute: number; raw: string }[] = [];
+      for (const timeStr of times) {
+        const parts = timeStr.split(':');
+        const targetHour = parseInt(parts[0], 10);
+        const targetMinute = parseInt(parts[1], 10);
+        if (isNaN(targetHour) || isNaN(targetMinute) || targetHour < 0 || targetHour > 23 || targetMinute < 0 || targetMinute > 59) {
+          logger.error(`[Scheduler] 无法解析${label}时间: "${timeStr}"。期望格式为 HH:MM。`);
+          continue;
+        }
+        result.push({ hour: targetHour, minute: targetMinute, raw: timeStr });
+      }
+      return result;
+    };
+
+    const parsedCrawlTimes = parseTimeList(config.SCHEDULE_CRAWL_TIME, '自动爬取');
+    const standaloneCommentUpdateEnabled =
+      config.AUTO_UPDATE_COMMENTS && config.COMMENT_UPDATE_SCHEDULE_MODE === 'standalone';
+    const parsedCommentTimes = standaloneCommentUpdateEnabled
+      ? parseTimeList(config.SCHEDULE_COMMENT_UPDATE_TIME, '评论回访')
+      : [];
+
+    if (parsedCrawlTimes.length === 0 && parsedCommentTimes.length === 0) {
+      logger.info('[Scheduler] 未配置定时任务时间，定时器未启用。');
       return;
     }
 
-    // Support comma-separated multiple times, e.g. "00:30,12:00,18:30"
-    const times = scheduleTime.split(',').map(t => t.trim()).filter(Boolean);
-    const parsedTimes: { hour: number; minute: number; raw: string }[] = [];
-
-    for (const timeStr of times) {
-      const parts = timeStr.split(':');
-      const targetHour = parseInt(parts[0], 10);
-      const targetMinute = parseInt(parts[1], 10);
-      if (isNaN(targetHour) || isNaN(targetMinute)) {
-        logger.error(`[Scheduler] 无法解析时间: "${timeStr}"。期望格式为 HH:MM。`);
-        continue;
-      }
-      parsedTimes.push({ hour: targetHour, minute: targetMinute, raw: timeStr });
+    if (parsedCrawlTimes.length > 0) {
+      const chainNote =
+        config.AUTO_UPDATE_COMMENTS && config.COMMENT_UPDATE_SCHEDULE_MODE === 'after_crawl'
+          ? '（完成后串行执行评论区回访更新）'
+          : '';
+      logger.info(`[Scheduler] 自动爬取定时器已启动。设定运行时间：北京时间 ${parsedCrawlTimes.map(pt => pt.raw).join(', ')}${chainNote}`);
+    }
+    if (parsedCommentTimes.length > 0) {
+      logger.info(`[Scheduler] 评论回访独立定时器已启动。设定运行时间：北京时间 ${parsedCommentTimes.map(pt => pt.raw).join(', ')}`);
+    } else if (standaloneCommentUpdateEnabled) {
+      logger.warn('[Scheduler] 已启用 AUTO_UPDATE_COMMENTS 且模式为 standalone，但未配置 SCHEDULE_COMMENT_UPDATE_TIME。');
     }
 
-    if (parsedTimes.length === 0) return;
-
-    logger.info(`[Scheduler] 自动爬取定时器已启动。设定运行时间：北京时间 ${parsedTimes.map(pt => pt.raw).join(', ')}`);
-
-    const runRegistry = new Set<string>();
-
-    if (this.schedulerTimer) {
-      clearInterval(this.schedulerTimer);
-      this.schedulerTimer = null;
-    }
+    const runRegistry = this.schedulerRunRegistry;
 
     this.schedulerTimer = setInterval(async () => {
       try {
@@ -886,19 +1013,34 @@ export class TelegramBot {
         const todayDateStr = `${year}-${month}-${day}`;
         const nowTotalMinutes = hour * 60 + minute;
 
-        // 每天清理历史 registry 键防止内存泄露
+        const yBj = new Date(beijingTime.getTime() - 24 * 3600 * 1000);
+        const yesterdayDateStr = `${yBj.getUTCFullYear()}-${String(yBj.getUTCMonth() + 1).padStart(2, '0')}-${String(yBj.getUTCDate()).padStart(2, '0')}`;
+        const matchScheduleSlot = (prefix: string, raw: string, targetHour: number, targetMinute: number): string | null => {
+          const targetTotal = targetHour * 60 + targetMinute;
+          let diff = nowTotalMinutes - targetTotal;
+          let slotDate = todayDateStr;
+          if (diff < 0 && diff + 1440 <= 2) {
+            diff += 1440;
+            slotDate = yesterdayDateStr;
+          }
+          if (diff >= 0 && diff <= 2) {
+            const key = `${prefix}_${slotDate}_${raw}`;
+            return runRegistry.has(key) ? null : key;
+          }
+          return null;
+        };
+
+        // 每天清理历史 registry 键防止内存泄露（保留今日与昨日以支持跨午夜 23:59 任务去重）
         for (const key of runRegistry) {
-          if (!key.startsWith(`${todayDateStr}_`)) {
+          if (!key.includes(`_${todayDateStr}_`) && !key.includes(`_${yesterdayDateStr}_`)) {
             runRegistry.delete(key);
           }
         }
 
-        for (const pt of parsedTimes) {
-          const registryKey = `${todayDateStr}_${pt.raw}`;
-          const targetTotalMinutes = pt.hour * 60 + pt.minute;
-          const diffMin = nowTotalMinutes - targetTotalMinutes;
-
-          if (diffMin >= 0 && diffMin <= 2 && !runRegistry.has(registryKey)) {
+        // 1. 主定时增量爬取任务
+        for (const pt of parsedCrawlTimes) {
+          const registryKey = matchScheduleSlot('crawl', pt.raw, pt.hour, pt.minute);
+          if (registryKey) {
             runRegistry.add(registryKey);
 
             if (this.isCrawling) {
@@ -920,16 +1062,43 @@ export class TelegramBot {
             }
 
             this.isCrawling = true;
+            this.abortRequested = false;
             logger.info(`[Scheduler] 定时任务触发：开始进行自动增量爬取...`);
 
             (async () => {
               try {
                 await Notifier.sendText(`⏰ [定时任务触发] 达到北京时间 ${pt.raw}，开始执行自动增量同步...`);
+                if (this.abortRequested) {
+                  await Notifier.sendText("🛑 定时任务在启动前已被 /stop 取消。");
+                  return;
+                }
                 const scraper = new WeiboScraper();
                 this.activeScraper = scraper;
                 const summary = await scraper.run('SCHEDULE');
+                const banner = (scraper.isAborting() || this.abortRequested)
+                  ? '⚠️ [定时任务已中断]'
+                  : '⏰ [定时任务同步完成]';
+                await Notifier.sendText(`${banner}\n\n${summary}`);
+
+                // 若配置了“紧跟定时任务串行执行评论区回访”
+                if (config.AUTO_UPDATE_COMMENTS && config.COMMENT_UPDATE_SCHEDULE_MODE === 'after_crawl' && !scraper.isAborting() && !this.abortRequested) {
+                  logger.info('[Scheduler] 主任务已完成，正在串行执行旧微博评论区回访更新...');
+                  try {
+                    const commentRes = await scraper.updateCommentsBatch({
+                      triggerSource: 'SCHEDULE',
+                      preserveAbort: true,
+                      skipHookIfNoNewComments:
+                        scraper.didLastRunExecuteHook() &&
+                        (config.POST_SCRIPT_TRIGGER === 'always' || config.POST_SCRIPT_TRIGGER === 'success'),
+                    });
+                    await Notifier.sendText(commentRes.message);
+                  } catch (commentErr: any) {
+                    logger.error("[Scheduler] 串行评论回访失败:", commentErr);
+                    await Notifier.sendText(`❌ [定时评论回访失败]\n\n主任务增量同步已完成，但串行评论回访出错: ${commentErr.message || commentErr}`);
+                  }
+                }
+
                 await closeDb();
-                await Notifier.sendText(`⏰ [定时任务同步成功]\n\n${summary}`);
               } catch (err: any) {
                 logger.error("[Scheduler] 定时任务爬取失败:", err);
                 try {
@@ -938,6 +1107,56 @@ export class TelegramBot {
                 await Notifier.sendText(`❌ [定时任务同步失败]\n\n错误原因: ${err.message || err}`);
               } finally {
                 this.activeScraper = null;
+                this.abortRequested = false;
+                this.isCrawling = false;
+              }
+            })();
+          }
+        }
+
+        // 2. 独立定时评论回访任务
+        for (const pt of parsedCommentTimes) {
+          const registryKey = matchScheduleSlot('comment', pt.raw, pt.hour, pt.minute);
+          if (registryKey) {
+            runRegistry.add(registryKey);
+
+            if (this.isCrawling) {
+              logger.warn(`[Scheduler] 达到评论回访定时时间 ${pt.raw}，但爬虫目前正忙。跳过本次回访。`);
+              await Notifier.sendText(`⚠️ [评论回访跳过提示] 达到定时评论回访时间 (${pt.raw})，但爬虫当前正在运行中，已跳过本次任务。`);
+              continue;
+            }
+
+            if (this.isLoggingIn) {
+              logger.warn(`[Scheduler] 达到评论回访定时时间 ${pt.raw}，但正在执行登录检查。跳过本次回访。`);
+              await Notifier.sendText(`⚠️ [评论回访跳过提示] 达到定时评论回访时间 (${pt.raw})，但系统当前正处于登录状态检查中，已跳过本次任务。`);
+              continue;
+            }
+
+            this.isCrawling = true;
+            this.abortRequested = false;
+            logger.info(`[Scheduler] 独立评论回访定时任务触发...`);
+
+            (async () => {
+              try {
+                await Notifier.sendText(`🔄 [定时评论回访触发] 达到北京时间 ${pt.raw}，开始回访更新旧微博评论区...`);
+                if (this.abortRequested) {
+                  await Notifier.sendText("🛑 定时评论回访在启动前已被 /stop 取消。");
+                  return;
+                }
+                const scraper = new WeiboScraper();
+                this.activeScraper = scraper;
+                const commentRes = await scraper.updateCommentsBatch({ triggerSource: 'SCHEDULE' });
+                await closeDb();
+                await Notifier.sendText(commentRes.message);
+              } catch (err: any) {
+                logger.error("[Scheduler] 定时评论回访失败:", err);
+                try {
+                  await closeDb();
+                } catch { }
+                await Notifier.sendText(`❌ [定时评论回访失败]\n\n错误原因: ${err.message || err}`);
+              } finally {
+                this.activeScraper = null;
+                this.abortRequested = false;
                 this.isCrawling = false;
               }
             })();
@@ -970,6 +1189,7 @@ export class TelegramBot {
       reloadScheduler: () => this.startScheduler(),
       triggerStatus: () => this.showStatus(),
       triggerRun: () => this.handleCrawlRun(),
+      triggerStop: () => this.handleStop(),
       triggerLogin: () => this.handleLogin(),
       triggerHelp: () => this.showHelp(),
       triggerProfile: uid => this.handleProfileCommand(['/profile', uid]),
@@ -1007,6 +1227,8 @@ export class TelegramBot {
       { command: 'config', description: '查看当前生效配置总览' },
       { command: 'status', description: '查看当前运行状态与配置' },
       { command: 'run', description: '立即执行增量同步' },
+      { command: 'stop', description: '安全停止当前正在运行的任务' },
+      { command: 'uc', description: '回访更新旧微博评论区' },
       { command: 'user', description: '博主列表管理菜单' },
       { command: 'env', description: '环境变量配置菜单' },
       { command: 'login', description: '检查或扫码登录微博' },

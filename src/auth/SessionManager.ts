@@ -262,6 +262,11 @@ export class SessionManager {
             }
           }
 
+          if (gen !== this.sessionGeneration) {
+            logger.debug('[Auth] 会话在 SSO 续期期间已变更或登出，跳过 Set-Cookie 写入。');
+            return false;
+          }
+
           // Immediately persist Set-Cookie at every hop (rotated ALC/ALF, crossdomain SUB/SUBP/SRT/SRF/WBPSESS)
           this.processResponse(res, targetUrl);
 
@@ -368,6 +373,7 @@ export class SessionManager {
       return true;
     }
 
+    const gen = this.sessionGeneration;
     logger.info('[Auth] 正在向微博服务器进行会话在线有效性校验 (ajax/profile/detail)...');
     const testUrl = 'https://weibo.com/ajax/profile/detail';
 
@@ -388,6 +394,11 @@ export class SessionManager {
         validateStatus: (status) => status >= 200 && status < 400
       });
 
+      if (gen !== this.sessionGeneration) {
+        logger.debug('[Auth] 会话在在线校验期间已变更或登出，跳过状态写入。');
+        return false;
+      }
+
       this.processResponse(response, testUrl);
 
       const finalUrl = response.request?.res?.responseUrl || testUrl;
@@ -401,20 +412,22 @@ export class SessionManager {
         return false;
       }
 
-      if (data) {
-        if (data.ok === -100 || (typeof data.url === 'string' && data.url.includes('login.php'))) {
-          logger.warn(`[Auth] 在线校验未通过：服务端明确返回未登录状态 (ok: ${data.ok})。`);
-          if (allowSsoRenew && this.hasSsoTokens()) {
-            return await this.renewViaSso();
-          }
-          return false;
+      if (data && (data.ok === -100 || (typeof data.url === 'string' && data.url.includes('login.php')))) {
+        logger.warn(`[Auth] 在线校验未通过：服务端明确返回未登录状态 (ok: ${data.ok})。`);
+        if (allowSsoRenew && this.hasSsoTokens()) {
+          return await this.renewViaSso();
         }
+        return false;
+      }
 
-        if (data.ok === 1 && data.data) {
-          const uidMatch = typeof data.data.verified_url === 'string' ? data.data.verified_url.match(/uid=(\d+)/) : null;
-          if (uidMatch && uidMatch[1]) {
-            this.metadata.uid = uidMatch[1];
-          }
+      if (!data || typeof data !== 'object' || data.ok !== 1) {
+        throw new Error(`主校验接口返回非预期响应 (ok=${data && typeof data === 'object' ? data.ok : typeof data})`);
+      }
+
+      if (data.data) {
+        const uidMatch = typeof data.data.verified_url === 'string' ? data.data.verified_url.match(/uid=(\d+)/) : null;
+        if (uidMatch && uidMatch[1]) {
+          this.metadata.uid = uidMatch[1];
         }
       }
 
@@ -424,6 +437,10 @@ export class SessionManager {
       return true;
 
     } catch (err: any) {
+      if (gen !== this.sessionGeneration) {
+        logger.debug('[Auth] 会话在在线校验异常期间已变更或登出，跳过备用校验。');
+        return false;
+      }
       const status = err.response?.status;
       const finalUrl = err.response?.request?.res?.responseUrl || '';
 
@@ -437,7 +454,6 @@ export class SessionManager {
 
       // Secondary fallback check on s.weibo.com in case ajax/profile/detail is affected by transient WAF or network
       logger.warn(`[Auth] 主校验接口 (ajax/profile/detail) 返回异常 [${status || err.message}]，尝试备用校验 (s.weibo.com)...`);
-      const gen = this.sessionGeneration;
       try {
         const fallbackUrl = 'https://s.weibo.com/weibo?q=test';
         const fallbackRes = await axios({
@@ -453,6 +469,11 @@ export class SessionManager {
           maxRedirects: 5,
           validateStatus: (s) => s >= 200 && s < 400
         });
+
+        if (gen !== this.sessionGeneration) {
+          logger.debug('[Auth] 会话在备用校验期间已变更或登出，跳过状态写入。');
+          return false;
+        }
 
         this.processResponse(fallbackRes, fallbackUrl);
 

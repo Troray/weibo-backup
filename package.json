@@ -8,7 +8,8 @@
     "build": "tsc",
     "prod": "node dist/index.js",
     "sync-cookie": "node dist/index.js --sync-cookie",
-    "check-db": "node scripts/check_db.js"
+    "check-db": "node scripts/check_db.js",
+    "migrate-sqlite": "node scripts/migrate_json_to_sqlite.js"
   },
   "keywords": [],
   "author": "",

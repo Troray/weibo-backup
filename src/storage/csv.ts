@@ -74,7 +74,16 @@ function atomicWriteFileSync(filePath: string, data: string | Buffer): void {
   const tempPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
   try {
     fs.writeFileSync(tempPath, data);
-    fs.renameSync(tempPath, filePath);
+    try {
+      fs.renameSync(tempPath, filePath);
+    } catch (renameErr: any) {
+      if (renameErr?.code === 'EPERM' || renameErr?.code === 'EEXIST' || renameErr?.code === 'EXDEV') {
+        fs.copyFileSync(tempPath, filePath);
+        fs.unlinkSync(tempPath);
+      } else {
+        throw renameErr;
+      }
+    }
   } catch (err) {
     try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
     throw err;
@@ -83,14 +92,21 @@ function atomicWriteFileSync(filePath: string, data: string | Buffer): void {
 
 function ensureBom(filePath: string): void {
   try {
-    if (fs.existsSync(filePath)) {
-      const buf = fs.readFileSync(filePath);
-      if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
-        return;
-      }
-      const bomBuffer = Buffer.from([0xef, 0xbb, 0xbf]);
-      atomicWriteFileSync(filePath, Buffer.concat([bomBuffer, buf]));
+    if (!fs.existsSync(filePath)) return;
+    const fd = fs.openSync(filePath, 'r');
+    const header = Buffer.alloc(3);
+    let bytesRead = 0;
+    try {
+      bytesRead = fs.readSync(fd, header, 0, 3, 0);
+    } finally {
+      fs.closeSync(fd);
     }
+    if (bytesRead === 3 && header[0] === 0xef && header[1] === 0xbb && header[2] === 0xbf) {
+      return;
+    }
+    const buf = fs.readFileSync(filePath);
+    const bomBuffer = Buffer.from([0xef, 0xbb, 0xbf]);
+    atomicWriteFileSync(filePath, Buffer.concat([bomBuffer, buf]));
   } catch {}
 }
 
@@ -116,12 +132,12 @@ export async function appendPostToCsv(post: ParsedPost, userDir: string, monthSu
     attitudes_count: post.attitudes_count,
     device: stripNewlines(post.device),
     ip_location: stripNewlines(post.ip_location),
-    cdn_images: post.cdn_images.join(';'),
-    local_images: post.local_images.join(';'),
-    cdn_videos: post.cdn_videos.join(';'),
-    local_videos: post.local_videos.join(';'),
-    cdn_livephotos: post.cdn_livephotos.join(';'),
-    local_livephotos: post.local_livephotos.join(';'),
+    cdn_images: (post.cdn_images || []).join(';'),
+    local_images: (post.local_images || []).join(';'),
+    cdn_videos: (post.cdn_videos || []).join(';'),
+    local_videos: (post.local_videos || []).join(';'),
+    cdn_livephotos: (post.cdn_livephotos || []).join(';'),
+    local_livephotos: (post.local_livephotos || []).join(';'),
     cdn_audios: (post.cdn_audios || []).join(';'),
     local_audios: (post.local_audios || []).join(';'),
     audio_transcript: stripNewlines(post.audio_transcript),
@@ -144,7 +160,7 @@ export async function appendPostToCsv(post: ParsedPost, userDir: string, monthSu
   if (fileExists && knownIds.has(post.id)) {
     const content = fs.readFileSync(csvPath, 'utf8');
     const lines = content.split('\n');
-    let header = lines[0];
+    let header = lines[0].replace(/\r$/, '');
     if (!header.startsWith(UTF8_BOM)) {
       header = UTF8_BOM + header;
     }
@@ -153,14 +169,15 @@ export async function appendPostToCsv(post: ParsedPost, userDir: string, monthSu
     let replaced = false;
 
     for (const line of dataLines) {
-      if (!line.trim()) continue;
-      const commaIdx = line.indexOf(',');
-      const idCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
+      const cleanLine = line.replace(/\r$/, '');
+      if (!cleanLine.trim()) continue;
+      const commaIdx = cleanLine.indexOf(',');
+      const idCol = commaIdx !== -1 ? cleanLine.substring(0, commaIdx).replace(/^"|"$/g, '') : cleanLine;
       if (idCol === post.id) {
         updatedLines.push(rowLine);
         replaced = true;
       } else {
-        updatedLines.push(line);
+        updatedLines.push(cleanLine);
       }
     }
 
@@ -182,8 +199,15 @@ export async function appendPostToCsv(post: ParsedPost, userDir: string, monthSu
   syncCacheStat(csvPath, csvPostIdsCache, knownIds);
 }
 
-export async function appendCommentsToCsv(comments: ParsedComment[], userDir: string, monthSubDir: string): Promise<void> {
+export async function appendCommentsToCsv(
+  comments: ParsedComment[],
+  userDir: string,
+  monthSubDir: string,
+  options?: { updateExisting?: boolean }
+): Promise<void> {
   if (!comments || comments.length === 0) return;
+
+  const updateExisting = Boolean(options?.updateExisting);
 
   const dir = path.join(userDir, monthSubDir);
   if (!fs.existsSync(dir)) {
@@ -236,17 +260,17 @@ export async function appendCommentsToCsv(comments: ParsedComment[], userDir: st
   };
 
   let appendData = '';
-  const appendedIds: string[] = [];
+  const appendedIdSet = new Set<string>();
   const updatesById = new Map<string, string>();
   for (const c of comments) {
     if (existingCommentIds.has(c.id)) {
-      if (c.local_image) {
+      if (updateExisting || c.local_image) {
         updatesById.set(c.id, formatCommentRow(c));
       }
       continue;
     }
-    if (!appendedIds.includes(c.id)) {
-      appendedIds.push(c.id);
+    if (!appendedIdSet.has(c.id)) {
+      appendedIdSet.add(c.id);
       appendData += formatCommentRow(c) + '\n';
     }
   }
@@ -254,24 +278,34 @@ export async function appendCommentsToCsv(comments: ParsedComment[], userDir: st
   if (updatesById.size > 0 && fileExists) {
     const content = fs.readFileSync(csvPath, 'utf8');
     const lines = content.split('\n');
-    let header = lines[0];
+    let header = lines[0].replace(/\r$/, '');
     if (!header.startsWith(UTF8_BOM)) {
       header = UTF8_BOM + header;
     }
     const updatedLines: string[] = [];
+    let anyChanged = false;
     for (const line of lines.slice(1)) {
-      if (!line.trim()) continue;
-      const commaIdx = line.indexOf(',');
-      const idCol = commaIdx !== -1 ? line.substring(0, commaIdx).replace(/^"|"$/g, '') : line;
-      updatedLines.push(updatesById.get(idCol) ?? line);
+      const cleanLine = line.replace(/\r$/, '');
+      if (!cleanLine.trim()) continue;
+      const commaIdx = cleanLine.indexOf(',');
+      const idCol = commaIdx !== -1 ? cleanLine.substring(0, commaIdx).replace(/^"|"$/g, '') : cleanLine;
+      const replacement = updatesById.get(idCol);
+      if (replacement !== undefined && replacement !== cleanLine) {
+        updatedLines.push(replacement);
+        anyChanged = true;
+      } else {
+        updatedLines.push(cleanLine);
+      }
     }
-    atomicWriteFileSync(csvPath, Buffer.from([header, ...updatedLines].join('\n') + '\n', 'utf8'));
-    syncCacheStat(csvPath, csvCommentIdsCache, existingCommentIds);
+    if (anyChanged) {
+      atomicWriteFileSync(csvPath, Buffer.from([header, ...updatedLines].join('\n') + '\n', 'utf8'));
+      syncCacheStat(csvPath, csvCommentIdsCache, existingCommentIds);
+    }
   }
 
   if (appendData) {
     fs.appendFileSync(csvPath, appendData, 'utf8');
-    for (const id of appendedIds) {
+    for (const id of appendedIdSet) {
       existingCommentIds.add(id);
     }
     syncCacheStat(csvPath, csvCommentIdsCache, existingCommentIds);

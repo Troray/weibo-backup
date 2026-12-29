@@ -52,6 +52,7 @@ export interface TelegramBotBridge {
   reloadScheduler: () => void;
   triggerStatus: () => Promise<void>;
   triggerRun: () => Promise<void>;
+  triggerStop: () => Promise<void>;
   triggerLogin: () => Promise<void>;
   triggerHelp: () => Promise<void>;
   triggerProfile: (uid: string) => Promise<void>;
@@ -96,7 +97,9 @@ export class TelegramMenuHandler {
 
     const keyboard: InlineKeyboardMarkup = [
       [
-        { text: '🚀 立即增量同步', callback_data: 'm:run' },
+        bridge.isCrawling()
+          ? { text: '🛑 停止当前任务', callback_data: 'm:stop' }
+          : { text: '🚀 立即增量同步', callback_data: 'm:run' },
         { text: '📊 运行状态', callback_data: 'm:status' },
       ],
       [
@@ -148,6 +151,7 @@ export class TelegramMenuHandler {
       `⏰ <b>定时与范围</b>\n<blockquote expandable>` +
         `• 数据源：<code>${escapeHtml(config.USER_ID_LIST)}</code>　|　${b(config.DAEMON_MODE)} 守护模式\n` +
         `• 定时同步：<code>${escapeHtml(config.SCHEDULE_CRAWL_TIME || '未配置')}</code>\n` +
+        `• 评论回访：${b(config.AUTO_UPDATE_COMMENTS)} ${config.AUTO_UPDATE_COMMENTS ? '开启' : '关闭'}（${config.COMMENT_UPDATE_SCHEDULE_MODE === 'standalone' ? `独立 ${escapeHtml(config.SCHEDULE_COMMENT_UPDATE_TIME || '未配时间')}` : '紧跟主任务'} | ${config.COMMENT_UPDATE_LOOKBACK_MODE === 'exact_day' ? `单日 ${config.COMMENT_UPDATE_LOOKBACK_DAYS}天前` : `范围 ${config.COMMENT_UPDATE_LOOKBACK_DAYS}天`} | ${escapeHtml(config.COMMENT_UPDATE_MODE)} | 早停 ${config.COMMENT_UPDATE_EARLY_STOP_COUNT} | 冷却 ${config.COMMENT_UPDATE_MIN_INTERVAL_HOURS}h）\n` +
         `• 日期范围：<code>${escapeHtml(config.START_DATE || '不限')}</code> ~ <code>${escapeHtml(config.END_DATE || '动态当天')}</code>（${config.DATE_ORDER === 'desc' ? '倒序' : '正序'}）` +
         `</blockquote>`,
 
@@ -158,9 +162,9 @@ export class TelegramMenuHandler {
         `</blockquote>`,
 
       `🔐 <b>登录与脚本</b>\n<blockquote expandable>` +
-        `• 登录模式：<code>${escapeHtml(config.LOGIN_MODE)}</code>　|　扫码超时：<code>${escapeHtml(formatDuration(config.LOGIN_QR_TIMEOUT))}</code>\n` +
-        `• 自动续期：${b(config.WEIBO_SESSION_REFRESH_ENABLED)} ${config.WEIBO_SESSION_REFRESH_ENABLED ? '开启' : '关闭'}（间隔 <code>${escapeHtml(formatDuration(config.WEIBO_SESSION_REFRESH_INTERVAL))}</code> | SSO ${config.WEIBO_SAVESTATE} 天）\n` +
-        `• 网络代理：<code>${escapeHtml(config.HTTP_PROXY || '未配置')}</code>\n` +
+        `• 登录模式：<code>${escapeHtml(config.LOGIN_MODE)}</code>\n` +
+        `• 自动续期：${b(config.WEIBO_SESSION_REFRESH_ENABLED)} ${config.WEIBO_SESSION_REFRESH_ENABLED ? '开启' : '关闭'}（间隔 <code>${escapeHtml(formatDuration(config.WEIBO_SESSION_REFRESH_INTERVAL))}</code> | 保持 ${config.WEIBO_SAVESTATE} 天）\n` +
+        `• 网络代理：${b(Boolean(config.HTTP_PROXY))} ${config.HTTP_PROXY ? '已配置' : '未配置'}\n` +
         `• 后置脚本：<code>${escapeHtml(config.POST_SCRIPT_COMMAND || '未配置')}</code>（${escapeHtml(config.POST_SCRIPT_TRIGGER)} | 超时 ${escapeHtml(formatDuration(config.POST_SCRIPT_TIMEOUT))}）\n` +
         `• 脚本选项：${b(config.POST_SCRIPT_WAIT)} 等待完成　|　${b(config.POST_SCRIPT_INHERIT_PROXY)} 继承代理` +
         `</blockquote>`,
@@ -573,6 +577,11 @@ export class TelegramMenuHandler {
         await bridge.triggerRun();
         return;
       }
+      if (data === 'm:stop') {
+        await bridge.answerCallback(queryId, '正在发送停止指令...');
+        await bridge.triggerStop();
+        return;
+      }
       if (data === 'm:login') {
         await bridge.answerCallback(queryId, '正在检查登录状态...');
         await bridge.triggerLogin();
@@ -964,7 +973,12 @@ export class TelegramMenuHandler {
 
   private static applyEnvChange(bridge: TelegramBotBridge, field: EnvFieldSchema, value: string): void {
     writeEnv(field.key, value);
-    if (field.key === 'SCHEDULE_CRAWL_TIME') {
+    if (
+      field.key === 'SCHEDULE_CRAWL_TIME' ||
+      field.key === 'AUTO_UPDATE_COMMENTS' ||
+      field.key === 'COMMENT_UPDATE_SCHEDULE_MODE' ||
+      field.key === 'SCHEDULE_COMMENT_UPDATE_TIME'
+    ) {
       bridge.reloadScheduler();
     } else if (
       field.key === 'WEIBO_SESSION_REFRESH_ENABLED' ||

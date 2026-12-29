@@ -27,6 +27,7 @@ userid.txt
 # 本地抓取输出目录（包含下载的图片、视频、Markdown、CSV、JSON）
 output/
 test_output/
+weibo-output/
 
 # 数据库文件（支持 SQLite/WAL/Journal 各类后缀）
 *.sqlite

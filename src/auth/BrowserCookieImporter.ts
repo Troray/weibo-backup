@@ -823,7 +823,7 @@ export class BrowserCookieImporter {
       }
 
       return {
-        uid: uid || '已登录博主',
+        uid: uid || '',
         screenName: screenName || uid || '已登录博主'
       };
 

@@ -28,6 +28,12 @@ import { executePostScript, formatHookSummaryForReport, HookContext } from '../u
 import { escapeHtml } from '../utils/htmlHelper';
 import { BloggerProfileManager } from './BloggerProfileManager';
 import { CommentCheckpointManager } from './CommentCheckpointManager';
+import {
+  listLocalPostsForCommentUpdate,
+  loadLocalPostEntry,
+  mergeComments,
+  LocalPostEntry
+} from '../storage/commentStore';
 
 // Re-export for backward compatibility
 export { SessionExpiredError };
@@ -174,6 +180,7 @@ export class WeiboScraper {
   private crawledPostsDayCache = new Map<string, Set<string>>();
   private activeStats = new Map<string, CrawlStatsEntry>();
   private isAborted: boolean = false;
+  private lastRunHookExecuted: boolean = false;
 
   public requestAbort(): void {
     this.isAborted = true;
@@ -181,6 +188,10 @@ export class WeiboScraper {
 
   public isAborting(): boolean {
     return this.isAborted;
+  }
+
+  public didLastRunExecuteHook(): boolean {
+    return this.lastRunHookExecuted;
   }
 
   constructor() {
@@ -346,6 +357,7 @@ export class WeiboScraper {
    */
   async run(triggerSource: 'CLI' | 'TG_BOT' | 'SCHEDULE' = 'CLI'): Promise<string> {
     this.isAborted = false;
+    this.lastRunHookExecuted = false;
     // 1. Ensure authenticated session
     await AuthManager.ensureLogin("✅ 扫码登录成功！正在开始执行爬虫任务，请稍候...");
 
@@ -530,6 +542,7 @@ export class WeiboScraper {
       };
 
       const hookResult = await executePostScript(hookContext);
+      this.lastRunHookExecuted = Boolean(hookResult.executed);
       if (hookResult.executed) {
         summary += formatHookSummaryForReport(hookResult);
       }
@@ -905,13 +918,26 @@ export class WeiboScraper {
       .get()
       .filter(Boolean);
 
+    const isValidSearchDom =
+      mids.length > 0 ||
+      $('#pl_feedlist_index').length > 0 ||
+      $('.card-no-result').length > 0 ||
+      $('.m-page').length > 0;
+
+    if (!isValidSearchDom) {
+      logger.warn(`搜索页 (${currentDay} 第 ${currentPageNum} 页) 未包含预期结果 DOM，可能命中了风控/验证码页面。已保留游标等待下次重试。`);
+      const s = this.activeStats.get(uid);
+      if (s) s.errors.push(`搜索页 ${currentDay} 第 ${currentPageNum} 页返回异常页面`);
+      return;
+    }
+
     logger.info(`成功从搜索页面提取出 ${mids.length} 个微博 ID。`);
 
     // Check if there is a next page
     const hasNextPage = $('a.next').length > 0;
 
     // Get user profile screen name (cached per UID)
-    const screenName = await this.getScreenName(uid);
+    let screenName = await this.getScreenName(uid);
     const stats = this.activeStats.get(uid);
     if (stats && screenName && screenName !== `user_${uid}`) {
       stats.name = screenName;
@@ -958,6 +984,9 @@ export class WeiboScraper {
           if (!cached || cached === uid || cached.startsWith('user_')) {
             this.screenNameCache.set(uid, postAuthorName);
             this.saveBloggerNameToUserFile(uid, postAuthorName);
+          }
+          if (!screenName || screenName === uid || screenName.startsWith('user_')) {
+            screenName = postAuthorName;
           }
           const s = this.activeStats.get(uid);
           if (s && (!s.name || s.name === uid || s.name.startsWith('user_'))) {
@@ -1229,6 +1258,11 @@ export class WeiboScraper {
             responseType: 'json'
           });
           commentsData = response.data;
+          if (!commentsData || typeof commentsData !== 'object' || commentsData.ok === 0) {
+            spinner.stop();
+            logger.warn(`获取微博 ${postId} 评论接口返回异常 (flow=${currentFlow}): ${commentsData?.msg || '非 JSON 响应或 ok=0'}`);
+            break;
+          }
         } catch (err: any) {
           spinner.stop();
           if (this.isSessionError(err)) throw err;
@@ -1271,8 +1305,8 @@ export class WeiboScraper {
             const maxSubForThisComment = Math.min(subLimitSetting, remainingQuota);
 
             if (maxSubForThisComment > 0) {
-              const fetchedReplies = await this.scrapeSubComments(postId, parsedComment.id, uid, maxSubForThisComment);
-              for (const reply of fetchedReplies) {
+              const subResult = await this.scrapeSubComments(postId, parsedComment.id, uid, maxSubForThisComment);
+              for (const reply of subResult.comments) {
                 if (!seenCommentIds.has(reply.id)) {
                   seenCommentIds.add(reply.id);
                   parsedComments.push(reply);
@@ -1335,11 +1369,12 @@ export class WeiboScraper {
   /**
    * Scrapes sub-comments
    */
-  private async scrapeSubComments(postId: string, parentCommentId: string, uid: string, maxSub = 50): Promise<ParsedComment[]> {
+  private async scrapeSubComments(postId: string, parentCommentId: string, uid: string, maxSub = 50): Promise<{ comments: ParsedComment[]; completed: boolean }> {
     const subComments: ParsedComment[] = [];
     const seenSubIds = new Set<string>();
     let maxId = '0';
     let keepFetching = true;
+    let completed = true;
     const seenSubMaxIds = new Set<string>();
 
     while (keepFetching && subComments.length < maxSub && !this.isAborted) {
@@ -1357,8 +1392,14 @@ export class WeiboScraper {
           responseType: 'json'
         });
         subCommentsData = response.data;
+        if (!subCommentsData || typeof subCommentsData !== 'object' || subCommentsData.ok === 0) {
+          completed = false;
+          logger.warn(`获取主评论 ${parentCommentId} 的子评论接口返回异常: ${subCommentsData?.msg || '非 JSON 响应或 ok=0'}`);
+          break;
+        }
       } catch (err: any) {
         if (this.isSessionError(err)) throw err;
+        completed = false;
         logger.warn(`获取主评论 ${parentCommentId} 的子评论（楼中楼）失败: ${err.message}`);
         break;
       }
@@ -1384,7 +1425,8 @@ export class WeiboScraper {
       }
     }
 
-    return subComments;
+    if (this.isAborted) completed = false;
+    return { comments: subComments, completed };
   }
 
   /**
@@ -1433,6 +1475,22 @@ export class WeiboScraper {
             let match: RegExpExecArray | null;
             while ((match = regex.exec(mdContent)) !== null) {
               daySet.add(match[1]);
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (config.SAVE_TYPES.includes('csv')) {
+        const csvPath = path.join(config.OUTPUT_DIR, sanitizedScreenName, monthSubDir, 'posts.csv');
+        if (fs.existsSync(csvPath)) {
+          try {
+            const csvLines = fs.readFileSync(csvPath, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
+            for (let i = 1; i < csvLines.length; i++) {
+              const line = csvLines[i].trim();
+              if (!line) continue;
+              const firstComma = line.indexOf(',');
+              const rawId = (firstComma > -1 ? line.slice(0, firstComma) : line).replace(/^"|"$/g, '').trim();
+              if (rawId) daySet.add(rawId);
             }
           } catch (e) {}
         }
@@ -1868,6 +1926,672 @@ export class WeiboScraper {
       return {
         success: false,
         message: errMsg
+      };
+    }
+  }
+
+  /**
+   * 面向“旧微博评论回访更新”的评论抓取器。
+   * - incremental 模式：按时间倒序 (flow=1) 抓取，连续遇到 earlyStopCount 条已存在一级主评即早停；
+   *   同时对本次扫到的一级主评，仅当远端 total_number > 本地已有子评数时才补抓楼中楼。
+   * - merge 模式：沿用 flow=0 (热度) + flow=1 (时间)，受 MAX_COMMENTS_PER_POST 约束；
+   *   同样启用楼中楼数量差值检测，避免对无新增回复的楼中楼重复翻页。
+   */
+  private async scrapeCommentsForUpdate(
+    postId: string,
+    uid: string,
+    existingComments: ParsedComment[],
+    mode: 'incremental' | 'merge',
+    earlyStopCount: number
+  ): Promise<{ comments: ParsedComment[]; completed: boolean }> {
+    const existingRootIds = new Set<string>();
+    const localSubCounts = new Map<string, number>();
+
+    for (const c of existingComments) {
+      if (!c || !c.id) continue;
+      const cid = String(c.id);
+      if (!c.parent_id) {
+        existingRootIds.add(cid);
+      } else {
+        const pid = String(c.parent_id);
+        localSubCounts.set(pid, (localSubCounts.get(pid) || 0) + 1);
+      }
+    }
+
+    const fetchedComments: ParsedComment[] = [];
+    const seenFetchedIds = new Set<string>();
+    const limit = config.MAX_COMMENTS_PER_POST <= 0 ? Infinity : config.MAX_COMMENTS_PER_POST;
+    const flowsToTry: number[] = mode === 'merge' ? [0, 1] : [1];
+    const effectiveEarlyStop = mode === 'incremental' && earlyStopCount > 0 ? earlyStopCount : Infinity;
+    let completed = true;
+
+    for (const currentFlow of flowsToTry) {
+      if (fetchedComments.length >= limit || this.isAborted) break;
+
+      let maxId = '0';
+      let keepFetching = true;
+      let consecutiveExistingRoots = 0;
+      const seenMaxIds = new Set<string>();
+
+      while (keepFetching && fetchedComments.length < limit && !this.isAborted) {
+        if (seenMaxIds.has(maxId)) break;
+        seenMaxIds.add(maxId);
+
+        let commentsData: any = null;
+        try {
+          const url = `https://weibo.com/ajax/statuses/buildComments?flow=${currentFlow}&is_reload=1&id=${postId}&is_show_bulletin=2&is_mix=0&count=20&uid=${uid}${maxId !== '0' ? `&max_id=${maxId}` : ''}`;
+          const response = await this.makeRequest(url, {
+            method: 'GET',
+            headers: { 'Referer': `https://weibo.com/detail/${postId}` },
+            responseType: 'json'
+          });
+          commentsData = response.data;
+          if (!commentsData || typeof commentsData !== 'object' || commentsData.ok === 0) {
+            completed = false;
+            logger.warn(`更新微博 ${postId} 评论接口返回异常 (flow=${currentFlow}): ${commentsData?.msg || '非 JSON 响应或 ok=0'}`);
+            break;
+          }
+        } catch (err: any) {
+          if (this.isSessionError(err)) throw err;
+          completed = false;
+          logger.warn(`更新微博 ${postId} 评论失败 (flow=${currentFlow}): ${err.message}`);
+          break;
+        }
+
+        const data = commentsData?.data || [];
+        if (data.length === 0) break;
+
+        for (const rawComment of data) {
+          if (this.isAborted || fetchedComments.length >= limit) break;
+          const parsedComment = parseComment(rawComment, postId);
+          if (!seenFetchedIds.has(parsedComment.id)) {
+            seenFetchedIds.add(parsedComment.id);
+            fetchedComments.push(parsedComment);
+          }
+
+          const isAlreadyKnownRoot = existingRootIds.has(parsedComment.id);
+          if (isAlreadyKnownRoot) {
+            consecutiveExistingRoots++;
+          } else {
+            consecutiveExistingRoots = 0;
+          }
+
+          const rawReplies = rawComment.comments || [];
+          for (const rawReply of rawReplies) {
+            if (this.isAborted || fetchedComments.length >= limit) break;
+            const parsedReply = parseComment(rawReply, postId, parsedComment.id);
+            if (!seenFetchedIds.has(parsedReply.id)) {
+              seenFetchedIds.add(parsedReply.id);
+              fetchedComments.push(parsedReply);
+            }
+          }
+
+          // 智能楼中楼按需补抓：仅当远端声明子评数 > 本地已存数且 > 当前内嵌数，且本地未达单评上限时才请求
+          const totalNumber = Number(rawComment.total_number) || 0;
+          const localSubCount = localSubCounts.get(parsedComment.id) || 0;
+          const knownSubCount = Math.max(rawReplies.length, localSubCount);
+          const subLimitSetting = config.MAX_SUB_COMMENTS_PER_COMMENT <= 0 ? Infinity : config.MAX_SUB_COMMENTS_PER_COMMENT;
+          const belowSubCap = subLimitSetting === Infinity || localSubCount < subLimitSetting;
+          if (!this.isAborted && totalNumber > knownSubCount && belowSubCap && fetchedComments.length < limit) {
+            const remainingQuota = limit === Infinity ? Infinity : Math.max(0, limit - fetchedComments.length);
+            const maxSubForThisComment = Math.min(subLimitSetting, remainingQuota);
+            if (maxSubForThisComment > 0) {
+              const subResult = await this.scrapeSubComments(postId, parsedComment.id, uid, maxSubForThisComment);
+              if (!subResult.completed) completed = false;
+              for (const reply of subResult.comments) {
+                if (!seenFetchedIds.has(reply.id)) {
+                  seenFetchedIds.add(reply.id);
+                  fetchedComments.push(reply);
+                }
+                if (fetchedComments.length >= limit || this.isAborted) break;
+              }
+            }
+          }
+
+          // 达到连续已知主评早停阈值（注意：确保完成当前楼中楼补抓后再退出）
+          if (consecutiveExistingRoots >= effectiveEarlyStop) {
+            logger.debug(`微博 ${postId} 已连续遇到 ${consecutiveExistingRoots} 条已知一级主评，触发增量早停。`);
+            keepFetching = false;
+            break;
+          }
+        }
+
+        if (!keepFetching || this.isAborted) break;
+
+        const nextMaxId = commentsData?.max_id?.toString() || '0';
+        if (nextMaxId === '0' || nextMaxId === '' || seenMaxIds.has(nextMaxId)) {
+          keepFetching = false;
+        } else {
+          maxId = nextMaxId;
+          await new Promise(resolve => setTimeout(resolve, config.REQUEST_DELAY_MIN + Math.random() * (config.REQUEST_DELAY_MAX - config.REQUEST_DELAY_MIN)));
+        }
+      }
+    }
+
+    if (this.isAborted) {
+      completed = false;
+    }
+
+    return { comments: fetchedComments, completed };
+  }
+
+  /**
+   * 内部核心：执行单条已有微博的探测、增量/合并抓评与落盘更新。
+   */
+  private async runSingleCommentUpdate(
+    mid: string,
+    localHint: {
+      uid?: string;
+      screenName?: string;
+      dateStr?: string;
+      entry?: LocalPostEntry;
+    },
+    options: {
+      mode: 'incremental' | 'merge';
+      earlyStopCount: number;
+      force: boolean;
+    }
+  ): Promise<{
+    status: 'updated' | 'no_growth' | 'no_change' | 'deleted' | 'not_local';
+    postId: string;
+    uid?: string;
+    screenName?: string;
+    dateStr?: string;
+    remoteCommentsCount?: number;
+    previousCommentsCount?: number;
+    mergedCommentsCount?: number;
+    addedCount: number;
+    updatedCount: number;
+    reason?: string;
+  }> {
+    // 1. 探测远端微博状态与最新互动计数
+    let postData: any = null;
+    try {
+      const response = await this.makeRequest(`https://weibo.com/ajax/statuses/show?id=${mid}`, {
+        method: 'GET',
+        headers: { 'Referer': `https://weibo.com/detail/${mid}` },
+        responseType: 'json'
+      });
+      if (typeof response?.data !== 'object' || response.data === null) {
+        throw new Error('微博详情接口返回非 JSON 内容（可能触发验证/风控拦截）');
+      }
+      if ((response.data.id || response.data.idstr || response.data.mid) && response.data.ok !== 0) {
+        postData = response.data;
+      } else if (response.data.ok === 0) {
+        const apiMsg = String(response.data.msg || response.data.message || '').trim();
+        if (/繁忙|稍后|频率|限制|超时/.test(apiMsg)) {
+          throw new Error(`微博接口返回临时异常: ${apiMsg}`);
+        }
+        return { status: 'deleted', postId: mid, addedCount: 0, updatedCount: 0, reason: apiMsg || '原博已删除或不可见' };
+      }
+    } catch (err: any) {
+      if (this.isSessionError(err)) throw err;
+      const status = err.response?.status;
+      if (status === 404 || status === 400 || err.response?.data?.ok === 0) {
+        const apiMsg = String(err.response?.data?.msg || err.response?.data?.message || '').trim();
+        if (/繁忙|稍后|频率|限制|超时/.test(apiMsg)) {
+          throw err;
+        }
+        return { status: 'deleted', postId: mid, addedCount: 0, updatedCount: 0, reason: apiMsg || '原博已删除或不可见' };
+      }
+      throw err;
+    }
+
+    if (!postData) {
+      return { status: 'deleted', postId: mid, addedCount: 0, updatedCount: 0, reason: '原博已删除或返回空内容' };
+    }
+
+    const authoritativeId = String(postData.idstr || postData.mid || mid);
+    const parsedRemote = parsePost(postData);
+    const remoteUid = String(postData?.user?.idstr || postData?.user?.id || localHint.uid || '');
+    const remoteScreenName = String(postData?.user?.screen_name || localHint.screenName || remoteUid);
+    const dateStr = localHint.dateStr || (parsedRemote.time || '').substring(0, 10);
+
+    // 2. 加载本地存档（DB > JSON）
+    const entry = localHint.entry || await loadLocalPostEntry({
+      postId: authoritativeId,
+      uid: remoteUid,
+      screenName: remoteScreenName,
+      dateStr,
+    });
+
+    if (!entry) {
+      return {
+        status: 'not_local',
+        postId: authoritativeId,
+        uid: remoteUid,
+        screenName: remoteScreenName,
+        dateStr,
+        addedCount: 0,
+        updatedCount: 0,
+        reason: '本地存档中未找到该微博（请先用 -c 抓取完整正文与媒体）'
+      };
+    }
+
+    const syncedAt = new Date().toISOString();
+    const remoteCommentsCount = Number(parsedRemote.comments_count) || 0;
+    const prevRemoteCount = entry.remote_comments_count ?? entry.post.comments_count ?? 0;
+    const countsChanged =
+      parsedRemote.reposts_count !== entry.post.reposts_count ||
+      remoteCommentsCount !== entry.post.comments_count ||
+      parsedRemote.attitudes_count !== entry.post.attitudes_count;
+
+    // 保留全部本地正文与本地媒体路径，仅更新最新互动统计
+    const updatedPost: ParsedPost = {
+      ...entry.post,
+      reposts_count: parsedRemote.reposts_count,
+      comments_count: remoteCommentsCount,
+      attitudes_count: parsedRemote.attitudes_count,
+    };
+
+    // 3. 若未强制刷新且远端评论数没有增长，跳过翻评论区以节省请求
+    if (!options.force && remoteCommentsCount <= prevRemoteCount && entry.comments.length > 0) {
+      const metaRes = await this.pipeline.updatePostCommentsOnly(
+        updatedPost,
+        entry.comments,
+        [],
+        entry.screenName,
+        entry.uid,
+        { syncedAt, remoteCommentsCount, writeFiles: false }
+      );
+      if (!metaRes.persisted) {
+        logger.warn(`微博 ${authoritativeId} 评论同步元数据更新失败 (${metaRes.failedTargets.join('/')})`);
+      }
+      return {
+        status: 'no_growth',
+        postId: authoritativeId,
+        uid: entry.uid,
+        screenName: entry.screenName,
+        dateStr: entry.dateStr,
+        remoteCommentsCount,
+        previousCommentsCount: entry.comments.length,
+        mergedCommentsCount: entry.comments.length,
+        addedCount: 0,
+        updatedCount: 0,
+      };
+    }
+
+    // 若远端与本地本来就为 0 评论且无强制刷新，跳过
+    if (!options.force && remoteCommentsCount === 0 && entry.comments.length === 0) {
+      const metaRes = await this.pipeline.updatePostCommentsOnly(
+        updatedPost,
+        entry.comments,
+        [],
+        entry.screenName,
+        entry.uid,
+        { syncedAt, remoteCommentsCount, writeFiles: false }
+      );
+      if (!metaRes.persisted) {
+        logger.warn(`微博 ${authoritativeId} 评论同步元数据更新失败 (${metaRes.failedTargets.join('/')})`);
+      }
+      return {
+        status: 'no_growth',
+        postId: authoritativeId,
+        uid: entry.uid,
+        screenName: entry.screenName,
+        dateStr: entry.dateStr,
+        remoteCommentsCount: 0,
+        previousCommentsCount: 0,
+        mergedCommentsCount: 0,
+        addedCount: 0,
+        updatedCount: 0,
+      };
+    }
+
+    // 4. 执行增量/全量合并评论抓取
+    logger.info(`  ├─ 🔄 探测到评论变化 (${formatPostLabel(entry.post.time, authoritativeId)}): 本地 ${entry.comments.length} 条 | 远端显示 ${remoteCommentsCount} 条 (模式: ${options.mode})`);
+    const fetchResult = await this.scrapeCommentsForUpdate(
+      authoritativeId,
+      entry.uid,
+      entry.comments,
+      options.mode,
+      options.earlyStopCount
+    );
+
+    const mergeResult = mergeComments(entry.comments, fetchResult.comments);
+    const hasChanges = mergeResult.changedComments.length > 0 || countsChanged;
+
+    // 仅当本次抓评完整结束（未被中断且未遇网络失败）时才推进 comments_synced_at 与 remote_comments_count，
+    // 若中途异常或被中断，仍安全保存已抓到的新评论，但不推进同步游标，便于下次重试补齐。
+    const effectiveSyncedAt = fetchResult.completed ? syncedAt : (entry.comments_synced_at || '');
+    const effectiveRemoteCount = fetchResult.completed ? remoteCommentsCount : prevRemoteCount;
+    const postForPersist: ParsedPost = fetchResult.completed
+      ? updatedPost
+      : { ...updatedPost, comments_count: entry.post.comments_count };
+
+    const persistRes = await this.pipeline.updatePostCommentsOnly(
+      postForPersist,
+      mergeResult.mergedComments,
+      mergeResult.changedComments,
+      entry.screenName,
+      entry.uid,
+      {
+        syncedAt: effectiveSyncedAt,
+        remoteCommentsCount: effectiveRemoteCount,
+        writeFiles: hasChanges,
+        updateSyncMeta: fetchResult.completed,
+      }
+    );
+
+    if (!persistRes.persisted) {
+      throw new Error(`全部存储目标写入失败 (${persistRes.failedTargets.join('/')})`);
+    }
+    if (persistRes.failedTargets.length > 0) {
+      throw new Error(`部分存储目标写入失败 (${persistRes.failedTargets.join('/')})，已写入: ${persistRes.syncedTargets.join('/') || '无'}`);
+    }
+
+    return {
+      status: mergeResult.changedComments.length > 0 ? 'updated' : 'no_change',
+      postId: authoritativeId,
+      uid: entry.uid,
+      screenName: entry.screenName,
+      dateStr: entry.dateStr,
+      remoteCommentsCount,
+      previousCommentsCount: entry.comments.length,
+      mergedCommentsCount: mergeResult.mergedComments.length,
+      addedCount: mergeResult.addedComments.length,
+      updatedCount: mergeResult.updatedComments.length,
+    };
+  }
+
+  /**
+   * 定向单独更新单条本地已存档微博的评论区（不重下正文媒体、不丢历史评论）。
+   */
+  async updateCommentsForPost(
+    urlOrIdOrBid: string,
+    options?: {
+      mode?: 'incremental' | 'merge';
+      force?: boolean;
+      triggerSource?: 'CLI' | 'TG_BOT' | 'SCHEDULE';
+    }
+  ): Promise<{ success: boolean; message: string; newCommentsCount?: number }> {
+    this.isAborted = false;
+    const mode = options?.mode || config.COMMENT_UPDATE_MODE;
+    const force = options?.force ?? true; // 单条手动指定默认强制刷新
+    const triggerSource = options?.triggerSource || 'CLI';
+
+    const cleanedTarget = urlOrIdOrBid.trim().split(/[?#]/)[0];
+    let rawId = cleanedTarget;
+    if (cleanedTarget.includes('/') || cleanedTarget.includes('\\')) {
+      const parts = cleanedTarget.split(/[/\\]/);
+      rawId = parts.filter(Boolean).pop() || '';
+    }
+
+    let mid = rawId;
+    try {
+      mid = resolveMid(cleanedTarget);
+    } catch {
+      mid = rawId;
+    }
+
+    if (!mid) {
+      return { success: false, message: '无效的微博链接 / MID / BID。' };
+    }
+
+    const startTime = Date.now();
+    try {
+      await AuthManager.ensureLogin('✅ 扫码登录成功！正在开始更新微博评论区，请稍候...');
+      await this.pipeline.initialize();
+
+      const res = await this.runSingleCommentUpdate(mid, {}, {
+        mode,
+        earlyStopCount: config.COMMENT_UPDATE_EARLY_STOP_COUNT,
+        force,
+      });
+
+      const durationMs = Date.now() - startTime;
+      const safePostId = escapeHtml(res.postId);
+      if (res.status === 'deleted' || res.status === 'not_local') {
+        const msg = `⚠️ <b>【单条评论更新跳过】</b>\n\n🆔 微博 ID: <code>${safePostId}</code>\nℹ️ 原因: ${escapeHtml(res.reason || '未知')}\n⏱️ 耗时: ${this.formatDuration(durationMs)}`;
+        return { success: res.status === 'deleted', message: msg, newCommentsCount: 0 };
+      }
+
+      let msg = this.isAborted
+        ? `⚠️ <b>【单条微博评论更新中断报告】</b>\n\n`
+        : `🔄 <b>【单条微博评论更新完成报告】</b>\n\n`;
+      msg += `👤 目标博主: <b>${escapeHtml(res.screenName || res.uid || '未知')}</b>\n`;
+      msg += `🆔 微博 ID: <code>${safePostId}</code>\n`;
+      msg += `⚙️ 更新模式: ${mode === 'merge' ? '全量合并 (merge)' : '增量早停 (incremental)'}\n`;
+      msg += `💬 评论统计: 更新前 ${res.previousCommentsCount ?? 0} 条 → 更新后 ${res.mergedCommentsCount ?? 0} 条 (新增 ${res.addedCount} | 刷新 ${res.updatedCount} | 远端显示 ${res.remoteCommentsCount ?? 0})\n`;
+      msg += `⏱️ 任务耗时: ${this.formatDuration(durationMs)}\n`;
+      if (this.isAborted) {
+        msg += `\n🛑 <b>任务已被手动中止，已抓到的评论已安全保存，未推进同步游标便于下次继续补齐。</b>`;
+      } else {
+        msg += `\n✨ <b>本地存档已安全合并更新（未重下正文媒体，历史评论已保留）。</b>`;
+      }
+
+      const hookRes = await executePostScript({
+        status: this.isAborted ? 'FAILED' : 'SUCCESS',
+        taskType: 'COMMENT_UPDATE',
+        triggerSource,
+        postsCount: 0,
+        mediaCount: 0,
+        commentsCount: res.addedCount,
+        targetUsers: res.uid ? [res.uid] : [],
+        durationSec: parseFloat((durationMs / 1000).toFixed(1)),
+        summaryText: msg,
+      });
+      if (hookRes.executed) {
+        msg += formatHookSummaryForReport(hookRes);
+      }
+
+      return { success: !this.isAborted, message: msg, newCommentsCount: res.addedCount };
+    } catch (err: any) {
+      logger.error(`单条评论更新失败 (${mid}):`, err);
+      const durationMs = Date.now() - startTime;
+      const errMsg = `单条评论更新失败: ${err.message || err} (耗时: ${this.formatDuration(durationMs)})`;
+      const isSessionExpired = this.isSessionError(err);
+      const hookRes = await executePostScript({
+        status: isSessionExpired ? 'SESSION_EXPIRED' : 'FAILED',
+        taskType: 'COMMENT_UPDATE',
+        triggerSource,
+        postsCount: 0,
+        mediaCount: 0,
+        commentsCount: 0,
+        targetUsers: [],
+        durationSec: parseFloat((durationMs / 1000).toFixed(1)),
+        summaryText: errMsg,
+      });
+      const finalErrMsg = hookRes.executed ? errMsg + formatHookSummaryForReport(hookRes) : errMsg;
+      return { success: false, message: finalErrMsg, newCommentsCount: 0 };
+    }
+  }
+
+  /**
+   * 批量回访最近 N 天内的本地微博并增量/合并更新评论区。
+   */
+  async updateCommentsBatch(options?: {
+    uid?: string;
+    lookbackDays?: number;
+    lookbackMode?: 'range' | 'exact_day';
+    mode?: 'incremental' | 'merge';
+    force?: boolean;
+    triggerSource?: 'CLI' | 'TG_BOT' | 'SCHEDULE';
+    skipPostScript?: boolean;
+    skipHookIfNoNewComments?: boolean;
+    preserveAbort?: boolean;
+  }): Promise<{
+    success: boolean;
+    message: string;
+    checkedCount: number;
+    updatedPostsCount: number;
+    newCommentsCount: number;
+    updatedCommentsCount: number;
+  }> {
+    if (!options?.preserveAbort) {
+      this.isAborted = false;
+    }
+    const lookbackDays = options?.lookbackDays !== undefined ? options.lookbackDays : config.COMMENT_UPDATE_LOOKBACK_DAYS;
+    const lookbackMode = options?.lookbackMode || config.COMMENT_UPDATE_LOOKBACK_MODE;
+    const mode = options?.mode || config.COMMENT_UPDATE_MODE;
+    const force = options?.force ?? false;
+    const triggerSource = options?.triggerSource || 'CLI';
+    const uids = options?.uid ? [options.uid] : getActiveUids();
+
+    const startTime = Date.now();
+    let checkedCount = 0;
+    let updatedPostsCount = 0;
+    let skippedNoGrowthCount = 0;
+    let skippedNoChangeCount = 0;
+    let skippedDeletedCount = 0;
+    let failedCount = 0;
+    let newCommentsCount = 0;
+    let updatedCommentsCount = 0;
+    const updatedSummaries: string[] = [];
+    const errors: string[] = [];
+
+    try {
+      await AuthManager.ensureLogin('✅ 扫码登录成功！正在开始回访更新旧微博评论区，请稍候...');
+      await this.pipeline.initialize();
+
+      const candidates = await listLocalPostsForCommentUpdate({
+        uids: uids.length > 0 ? uids : undefined,
+        lookbackDays,
+        lookbackMode,
+        minIntervalHours: force ? 0 : config.COMMENT_UPDATE_MIN_INTERVAL_HOURS,
+      });
+
+      const targetExactDate = getBeijingDateParts(Date.now() - Math.max(0, lookbackDays) * 24 * 3600 * 1000).dateStr;
+      const rangeDesc = lookbackMode === 'exact_day'
+        ? (lookbackDays === 0 ? `仅今天 (${targetExactDate})` : `仅 ${lookbackDays} 天前 (${targetExactDate})`)
+        : (lookbackDays > 0 ? `最近 ${lookbackDays} 天内` : '全部历史');
+      logger.info(`🔄 开始批量评论回访: 范围=${rangeDesc} | 模式=${mode} | 候选微博=${candidates.length} 条 | 数据源=${config.DB_TYPE ? config.DB_TYPE.toUpperCase() : 'JSON'}`);
+
+      for (let i = 0; i < candidates.length && !this.isAborted; i++) {
+        const candidate = candidates[i];
+        checkedCount++;
+        try {
+          const res = await this.runSingleCommentUpdate(
+            candidate.id,
+            { uid: candidate.user_id, screenName: candidate.user_name, dateStr: candidate.dateStr },
+            {
+              mode,
+              earlyStopCount: config.COMMENT_UPDATE_EARLY_STOP_COUNT,
+              force,
+            }
+          );
+
+          if (res.status === 'updated') {
+            updatedPostsCount++;
+            newCommentsCount += res.addedCount;
+            updatedCommentsCount += res.updatedCount;
+            const postUrl = `https://weibo.com/${res.uid || candidate.user_id}/${res.postId}`;
+            updatedSummaries.push(`• ${escapeHtml(this.formatPostTimeShort(candidate.time))} <a href="${postUrl}">${escapeHtml(res.screenName || candidate.user_name)}</a>: +${res.addedCount} 新评 / 刷新 ${res.updatedCount} (总 ${res.mergedCommentsCount})`);
+          } else if (res.status === 'no_growth') {
+            skippedNoGrowthCount++;
+          } else if (res.status === 'no_change') {
+            skippedNoChangeCount++;
+          } else if (res.status === 'deleted' || res.status === 'not_local') {
+            skippedDeletedCount++;
+            logger.info(`  ├─ ⏭️ 跳过微博 ${candidate.id}: ${res.reason}`);
+          }
+        } catch (err: any) {
+          if (this.isSessionError(err)) throw err;
+          failedCount++;
+          const errStr = `微博 ${candidate.id}: ${err.message || err}`;
+          errors.push(errStr);
+          logger.error(`回访更新微博 ${candidate.id} 评论失败:`, err);
+        }
+
+        if (i < candidates.length - 1 && !this.isAborted) {
+          await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 1000));
+        }
+      }
+
+      const durationMs = Date.now() - startTime;
+      let msg = this.isAborted
+        ? `⚠️ <b>【评论区批量回访中断报告】</b>\n\n`
+        : `🔄 <b>【评论区批量回访完成报告】</b>\n\n`;
+      msg += `📅 回访范围: ${rangeDesc}\n`;
+      msg += `⚙️ 抓取策略: ${mode === 'merge' ? '全量合并 (merge)' : `增量早停 (incremental, 阈值 ${config.COMMENT_UPDATE_EARLY_STOP_COUNT})`}\n`;
+      msg += `🗄️ 索引数据源: ${config.DB_TYPE ? `${config.DB_TYPE.toUpperCase()} (含状态追踪)` : 'JSON 文件回退'}\n`;
+      msg += `📊 回访统计: 检查 ${checkedCount}/${candidates.length} 条 | 有更新 ${updatedPostsCount} 条 | 无增长 ${skippedNoGrowthCount} 条`;
+      if (skippedNoChangeCount > 0) msg += ` | 探测无新内容 ${skippedNoChangeCount} 条`;
+      if (skippedDeletedCount > 0) msg += ` | 失效跳过 ${skippedDeletedCount} 条`;
+      if (failedCount > 0) msg += ` | 失败 ${failedCount} 条`;
+      msg += `\n`;
+      msg += `💬 评论变更: 新增 <b>${newCommentsCount}</b> 条 | 刷新旧评 <b>${updatedCommentsCount}</b> 条\n`;
+      msg += `⏱️ 回访耗时: ${this.formatDuration(durationMs)}\n`;
+
+      if (updatedSummaries.length > 0) {
+        const display = updatedSummaries.slice(0, 15);
+        msg += `\n<blockquote expandable>\n📋 <b>有更新的微博清单 (${updatedSummaries.length} 条):</b>\n`;
+        msg += display.join('\n') + '\n';
+        if (updatedSummaries.length > display.length) {
+          msg += `... 其余 ${updatedSummaries.length - display.length} 条已同步\n`;
+        }
+        msg += `</blockquote>\n`;
+      }
+
+      if (errors.length > 0) {
+        msg += `\n<blockquote expandable>\n⚠️ <b>异常提示 (${errors.length} 项):</b>\n`;
+        msg += errors.slice(0, 5).map(e => `• ${escapeHtml(e)}`).join('\n') + '\n';
+        msg += `</blockquote>\n`;
+      }
+
+      const hasErrors = failedCount > 0 || this.isAborted;
+      const shouldSkipHook = Boolean(
+        options?.skipPostScript ||
+        (options?.skipHookIfNoNewComments && newCommentsCount === 0)
+      );
+      if (!shouldSkipHook) {
+        const hookRes = await executePostScript({
+          status: hasErrors ? 'FAILED' : 'SUCCESS',
+          taskType: 'COMMENT_UPDATE',
+          triggerSource,
+          postsCount: 0,
+          mediaCount: 0,
+          commentsCount: newCommentsCount,
+          targetUsers: uids,
+          durationSec: parseFloat((durationMs / 1000).toFixed(1)),
+          summaryText: msg,
+        });
+        if (hookRes.executed) {
+          msg += formatHookSummaryForReport(hookRes);
+        }
+      }
+
+      return {
+        success: !hasErrors,
+        message: msg,
+        checkedCount,
+        updatedPostsCount,
+        newCommentsCount,
+        updatedCommentsCount,
+      };
+    } catch (err: any) {
+      logger.error('批量评论回访任务失败:', err);
+      const durationMs = Date.now() - startTime;
+      let errMsg = `批量评论回访失败: ${err.message || err} (耗时: ${this.formatDuration(durationMs)})`;
+      if (!options?.skipPostScript) {
+        const hookRes = await executePostScript({
+          status: this.isSessionError(err) ? 'SESSION_EXPIRED' : 'FAILED',
+          taskType: 'COMMENT_UPDATE',
+          triggerSource,
+          postsCount: 0,
+          mediaCount: 0,
+          commentsCount: newCommentsCount,
+          targetUsers: uids,
+          durationSec: parseFloat((durationMs / 1000).toFixed(1)),
+          summaryText: errMsg,
+        });
+        if (hookRes.executed) {
+          errMsg += formatHookSummaryForReport(hookRes);
+        }
+      }
+      if (this.isSessionError(err)) {
+        if (err && typeof err === 'object') {
+          err.message = errMsg;
+        }
+        throw err;
+      }
+      return {
+        success: false,
+        message: errMsg,
+        checkedCount,
+        updatedPostsCount,
+        newCommentsCount,
+        updatedCommentsCount,
       };
     }
   }
