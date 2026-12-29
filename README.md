@@ -265,11 +265,14 @@ node dist/index.js -uc "https://weibo.com/1234567890/ABC123xyz"
 > **💡 历史 JSON 迁移 SQLite（可选）**：
 > 如果之前只保存了本地 JSON 归档、现在想开启 SQLite 提升回访效率并支持冷却间隔，可先执行迁移脚本：
 > ```bash
-> # 先预览待迁移数量（不写库）：
+> # 1. 先预览待迁移数量（不写库；自动读取 .env 中的 OUTPUT_DIR 和 DB_URI）：
 > node scripts/migrate_json_to_sqlite.js --dry-run
 >
-> # 正式迁移（默认读取 ./output 写入 ./weibo.sqlite，可通过 --output / --db 指定路径）：
-> node scripts/migrate_json_to_sqlite.js --output ./output --db ./output/weibo.sqlite
+> # 2. 正式迁移（.env 已配好 OUTPUT_DIR 与 DB_URI 时直接运行即可）：
+> node scripts/migrate_json_to_sqlite.js
+>
+> # 3. 如需手动指定路径（以 weibo_data 为例，若 .env 未设 DB_URI 默认写 ./weibo.sqlite）：
+> node scripts/migrate_json_to_sqlite.js --output ./weibo_data --db ./weibo_data/weibo.sqlite
 >
 > # 常用可选参数：
 > #   --insert-only   仅插入新记录，跳过数据库里已存在的微博/评论
